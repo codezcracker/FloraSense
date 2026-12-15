@@ -85,7 +85,7 @@ if (fs.existsSync(DIST)) {
 }
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Soil monitor server on http://0.0.0.0:${PORT}`);
+  console.log(`FloraSense server on http://0.0.0.0:${PORT}`);
   if (API_KEY === "change-me-soil-key") {
     console.log("Warning: using the default API key. Set API_KEY before exposing this online.");
   }

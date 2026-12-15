@@ -1,6 +1,6 @@
-# Soil monitor
+# FloraSense
 
-ESP32 + RS485 soil sensor -> WiFi -> Node server -> React dashboard.
+ESP32 + RS485 soil sensor → WiFi → Node server → React dashboard.
 
 ```
 esp32/soil_sensor/soil_sensor.ino   Arduino sketch (upload to the ESP32)

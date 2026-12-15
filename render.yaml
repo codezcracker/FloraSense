@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: soil-monitor
+    name: florasense
     runtime: node
     plan: free
     buildCommand: "cd client && npm install && npm run build && cd ../server && npm install"

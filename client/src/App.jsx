@@ -82,7 +82,7 @@ export default function App() {
     <div className="page">
       <header className="top">
         <div>
-          <h1>Soil monitor</h1>
+          <h1>FloraSense</h1>
           <p className="sub">
             {latest ? `Device ${latest.device} · updated ${ago(age)}` : "Waiting for the first reading…"}
           </p>
