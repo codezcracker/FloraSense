@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: soil-monitor
+    runtime: node
+    plan: free
+    buildCommand: "cd client && npm install && npm run build && cd ../server && npm install"
+    startCommand: "node server/server.js"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_KEY
+        generateValue: true   # Render will generate a random secret; copy it into your ESP32 sketch
+    disk:
+      name: readings-data
+      mountPath: /opt/render/project/src/server/data
+      sizeGB: 1
