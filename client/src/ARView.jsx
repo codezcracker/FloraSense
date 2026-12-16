@@ -1,44 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as THREE from "three";
+import { createPlant, PLANT_HEIGHT } from "./plant.js";
 
-const PANEL_W = 0.6; // metres
-const PANEL_H = 0.375;
-const AIR_DISTANCE = 1.2;
-
-function drawPanel(ctx, d) {
-  ctx.clearRect(0, 0, 1024, 640);
-  ctx.beginPath();
-  ctx.roundRect(4, 4, 1016, 632, 44);
-  ctx.fillStyle = "rgba(30,24,16,0.92)";
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = "rgba(255,220,160,0.45)";
-  ctx.stroke();
-
-  const text = (value, x, y, size, color, align = "left") => {
-    ctx.font = `700 ${size}px Inter, system-ui, sans-serif`;
-    ctx.fillStyle = color;
-    ctx.textAlign = align;
-    ctx.fillText(value, x, y);
-  };
-
-  text("🌿 FloraSense", 44, 90, 52, "#f0ede8");
-  text(d.status, 980, 88, 36, d.online ? "#5cbc7a" : "#e05555", "right");
-
-  d.cells.forEach(([label, value, color], i) => {
-    const x = 32 + (i % 4) * 242;
-    const y = 134 + Math.floor(i / 4) * 200;
-    ctx.beginPath();
-    ctx.roundRect(x, y, 230, 184, 24);
-    ctx.fillStyle = "rgba(0,0,0,0.4)";
-    ctx.fill();
-    text(label, x + 115, y + 56, 28, "rgba(240,237,232,0.6)", "center");
-    text(value, x + 115, y + 134, 58, color, "center");
-  });
-
-  text(d.footer, 512, 594, 34, d.healthColor, "center");
-}
+const AIR_DISTANCE = 1.3;
 
 // Converts phone orientation angles into a camera rotation (rear camera)
 const zee = new THREE.Vector3(0, 0, 1);
@@ -72,19 +37,10 @@ export default function ARView({ data, onClose }) {
   }, []);
 
   useEffect(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1024;
-    canvas.height = 640;
-    const ctx = canvas.getContext("2d");
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.01, 50);
-    const panel = new THREE.Mesh(
-      new THREE.PlaneGeometry(PANEL_W, PANEL_H),
-      new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }),
-    );
+    const plant = createPlant();
+    const panel = plant.group;
     panel.visible = false;
     const reticle = new THREE.Mesh(
       new THREE.RingGeometry(0.05, 0.065, 32).rotateX(-Math.PI / 2),
@@ -95,9 +51,9 @@ export default function ARView({ data, onClose }) {
     scene.add(panel, reticle);
 
     const s = {
-      scene, camera, panel, reticle, ctx, texture,
+      scene, camera, panel, plant, reticle,
       renderer: null, session: null, stream: null, onOrient: null, disposed: false,
-      redraw() { drawPanel(ctx, dataRef.current); texture.needsUpdate = true; },
+      redraw() { plant.update(dataRef.current); },
     };
     s.redraw();
     sceneRef.current = s;
@@ -110,7 +66,7 @@ export default function ARView({ data, onClose }) {
       s.renderer?.setAnimationLoop(null);
       s.renderer?.dispose();
       s.renderer?.domElement.remove();
-      texture.dispose();
+      plant.dispose();
     };
   }, []);
 
@@ -131,7 +87,8 @@ export default function ARView({ data, onClose }) {
 
   // Puts the panel at a fixed point in the world, turned toward the viewer
   function placeAt(point, viewer) {
-    const { panel } = sceneRef.current;
+    const { panel, plant } = sceneRef.current;
+    plant.restart();
     panel.position.copy(point);
     panel.lookAt(viewer.x, point.y, viewer.z);
     panel.visible = true;
@@ -165,7 +122,7 @@ export default function ARView({ data, onClose }) {
         const point = new THREE.Vector3();
         if (s.reticle.visible) {
           point.setFromMatrixPosition(s.reticle.matrix);
-          point.y += PANEL_H / 2 + 0.05;
+          point.y += (PLANT_HEIGHT / 2) * s.panel.scale.x; // stand it on the surface
         } else {
           const dir = new THREE.Vector3(0, 0, -1)
             .applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(xrCam.matrixWorld));
@@ -178,7 +135,8 @@ export default function ARView({ data, onClose }) {
         if (!s.disposed) onClose();
       });
 
-      renderer.setAnimationLoop((_, frame) => {
+      renderer.setAnimationLoop((time, frame) => {
+        s.plant.animate(time / 1000);
         s.reticle.visible = false;
         if (frame && hitSource) {
           const hit = frame.getHitTestResults(hitSource)[0];
@@ -221,7 +179,7 @@ export default function ARView({ data, onClose }) {
       const renderer = makeRenderer();
       renderer.domElement.addEventListener("pointerup", e => {
         if (!orientation) {
-          setError("No motion sensor data, so the panel cannot be anchored on this device.");
+          setError("No motion sensor data, so the plant cannot be anchored on this device.");
           return;
         }
         const ray = new THREE.Raycaster();
@@ -231,7 +189,8 @@ export default function ARView({ data, onClose }) {
         ), s.camera);
         placeAt(ray.ray.at(AIR_DISTANCE, new THREE.Vector3()), s.camera.position);
       });
-      renderer.setAnimationLoop(() => {
+      renderer.setAnimationLoop(time => {
+        s.plant.animate(time / 1000);
         const w = window.innerWidth, h = window.innerHeight;
         if (s.camera.aspect !== w / h) {
           s.camera.aspect = w / h;
@@ -266,14 +225,14 @@ export default function ARView({ data, onClose }) {
             <>
               <button className="ar-btn" onClick={mode === "ready-xr" ? startXR : startBasic}>Start AR</button>
               <p>{mode === "ready-xr"
-                ? "Full AR: the panel stays put while you walk around it."
-                : "Basic AR: the panel stays in its direction while you turn. Walking is not tracked on this browser."}</p>
+                ? "Full AR: the plant stays put while you walk around it."
+                : "Basic AR: the plant stays in its direction while you turn. Walking is not tracked on this browser."}</p>
             </>
           )}
         </div>
       )}
 
-      {running && <div className="ar-rehint">{placed ? "Tap to move the panel" : "Point, then tap to place"}</div>}
+      {running && <div className="ar-rehint">{placed ? "Tap to move the plant" : "Point, then tap to place"}</div>}
       {error && <div className="ar-error">{error}</div>}
 
       <div className="ar-controls" ref={noSelect}>

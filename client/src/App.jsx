@@ -10,6 +10,7 @@ const MAX_HISTORY    = 1000;
 const OFFLINE_AFTER  = 15000; // 15 s — ESP32 sends every 10 s
 
 const METRICS = [
+  { key: "moisture", label: "Moisture",    unit: "%",     digits: 1, color: "#38bdf8" },
   { key: "temp",     label: "Temp",        unit: "°C",    digits: 1, color: "#5b9bd5" },
   { key: "ec",       label: "EC",          unit: "µS/cm", digits: 0, color: "#e09244" },
   { key: "ph",       label: "pH",          unit: "",      digits: 1, color: "#e8c44a" },
@@ -95,7 +96,7 @@ export default function App() {
   const dry    = latest && latest.ec === 0;
 
   function v(key, digits = 0) {
-    if (!latest) return "–";
+    if (!latest || latest[key] == null) return "–";
     if (dry && ["ph", "n", "p", "k", "salinity", "tds"].includes(key)) return "–";
     return latest[key].toFixed(digits);
   }
@@ -105,21 +106,22 @@ export default function App() {
 
   const badgeClass = online ? " on" : latest ? " off" : "";
 
+  const healthy = h.label.startsWith("Healthy");
   const arData = {
     online,
-    status: online ? "● Live" : latest ? "● Disconnected" : "Waiting…",
-    cells: [
-      ["TEMP °C", v("temp", 1), "#5b9bd5"],
-      ["EC µS/cm", v("ec"), "#e09244"],
-      ["pH", v("ph", 1), "#e8c44a"],
-      ["N mg/kg", v("n"), "#5cbc7a"],
-      ["P mg/kg", v("p"), "#a78bfa"],
-      ["K mg/kg", v("k"), "#fb923c"],
-      ["TDS mg/L", v("tds"), "#5b9bd5"],
-      ["SALT mg/L", v("salinity"), "#5cbc7a"],
-    ],
-    footer: latest ? `${h.label} · updated ${ago(age)}` : "Waiting for sensor…",
-    healthColor: h.label.startsWith("Healthy") ? "#5cbc7a" : "#e09244",
+    dry: Boolean(dry),
+    healthy,
+    values: {
+      health: !latest ? "–" : healthy ? "Healthy" : dry ? "Dry" : "Check",
+      temp: v("temp", 1),
+      moisture: v("moisture", 1),
+      ph: v("ph", 1),
+      ec: v("ec"),
+      npk: `${v("n")} · ${v("p")} · ${v("k")}`,
+      salts: `${v("tds")} · ${v("salinity")}`,
+    },
+    footer: !latest ? "Waiting for sensor…" : `${online ? "Live" : "Disconnected"} · ${ago(age)}`,
+    healthColor: online ? "#5cbc7a" : "#e05555",
   };
 
   return (
@@ -205,6 +207,13 @@ export default function App() {
 
             {/* Stat row 2 */}
             <div className="stat-row">
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{ color: "var(--blue)" }}>💦</div>
+                <div>
+                  <div className="stat-label">Moisture</div>
+                  <div className="stat-value">{v("moisture", 1)}%</div>
+                </div>
+              </div>
               <div className="stat-card glass">
                 <div className="stat-icon" style={{ color: "var(--blue)" }}>🌊</div>
                 <div>

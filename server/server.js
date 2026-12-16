@@ -56,6 +56,9 @@ app.post("/api/readings", (req, res) => {
     reading[f] = v;
   }
 
+  // optional: older firmware does not send it
+  if (Number.isFinite(body.moisture)) reading.moisture = body.moisture;
+
   readings.push(reading);
   if (readings.length > MAX_KEEP) readings.shift();
 
