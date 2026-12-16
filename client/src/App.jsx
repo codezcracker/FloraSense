@@ -5,7 +5,7 @@ import {
 } from "recharts";
 
 const MAX_HISTORY = 1000;
-const ZONES = ["All Plants", "Tomatoes", "Herbs", "Succulents", "Seedlings", "Orchids"];
+const OFFLINE_AFTER_MS = 30000; // device is "offline" if no reading for 30s
 const METRICS = [
   { key: "temp",     label: "Temp",        unit: "°C",    digits: 1, color: "#5b9bd5" },
   { key: "ec",       label: "EC",          unit: "µS/cm", digits: 0, color: "#e09244" },
@@ -37,8 +37,6 @@ function health(r) {
 export default function App() {
   const [history, setHistory] = useState([]);
   const [latest,  setLatest]  = useState(null);
-  const [online,  setOnline]  = useState(false);
-  const [zone,    setZone]    = useState("Tomatoes");
   const [metric,  setMetric]  = useState("ec");
   const [limit,   setLimit]   = useState(200);
   const [now,     setNow]     = useState(Date.now());
@@ -52,23 +50,22 @@ export default function App() {
 
   // SSE: real-time push from server the moment ESP32 posts
   useEffect(() => {
-    // load history first
     fetch(`/api/readings?limit=${MAX_HISTORY}`)
       .then(r => r.json())
-      .then(d => { setHistory(d.readings || []); })
+      .then(d => {
+        const rows = d.readings || [];
+        setHistory(rows);
+        if (rows.length) setLatest(rows[rows.length - 1]);
+      })
       .catch(() => {});
 
     const es = new EventSource("/api/stream");
     esRef.current = es;
 
-    es.onopen = () => setOnline(true);
-    es.onerror = () => setOnline(false);
-
     es.onmessage = (e) => {
       try {
         const reading = JSON.parse(e.data);
         setLatest(reading);
-        setOnline(true);
         setHistory(prev => {
           const next = [...prev, reading];
           return next.length > MAX_HISTORY ? next.slice(-MAX_HISTORY) : next;
@@ -87,9 +84,11 @@ export default function App() {
       .catch(() => {});
   }, [limit]);
 
-  const h   = health(latest);
-  const age = latest ? now - latest.time : null;
-  const dry = latest && latest.ec === 0;
+  const h      = health(latest);
+  const age    = latest ? now - latest.time : null;
+  // device is online only if a reading arrived within the last 30 seconds
+  const online = latest != null && age < OFFLINE_AFTER_MS;
+  const dry    = latest && latest.ec === 0;
 
   function v(key, digits = 0) {
     if (!latest) return "–";
@@ -136,15 +135,6 @@ export default function App() {
                 {online ? "Live" : "Offline"}
               </div>
             </div>
-          </div>
-
-          {/* Zone tabs */}
-          <div className="tabs">
-            {ZONES.map(z => (
-              <div key={z} className={`tab${zone === z ? " active" : ""}`} onClick={() => setZone(z)}>
-                {z}
-              </div>
-            ))}
           </div>
 
           <div className="content">

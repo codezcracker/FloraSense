@@ -1,10 +1,10 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --card: rgba(255,255,255,0.07);
-  --card-hover: rgba(255,255,255,0.12);
-  --border: rgba(255,255,255,0.12);
-  --shine: rgba(255,255,255,0.22);
+  --card: rgba(38,32,22,0.72);
+  --card-hover: rgba(52,44,30,0.88);
+  --border: rgba(255,220,160,0.1);
+  --shine: rgba(255,220,160,0.2);
   --text: #f0ede8;
   --muted: rgba(240,237,232,0.5);
   --blue: #5b9bd5;
@@ -22,17 +22,17 @@ html, body, #root {
 
 body {
   font-family: 'Inter', system-ui, sans-serif;
-  background: #060d06;
+  background: #0d0b08;
   color: var(--text);
 }
 
 .bg {
   position: fixed; inset: 0; z-index: 0;
   background:
-    radial-gradient(ellipse 90% 70% at 65% 55%, rgba(20,90,20,0.28) 0%, transparent 65%),
-    radial-gradient(ellipse 55% 55% at 90% 80%, rgba(30,130,40,0.13) 0%, transparent 55%),
-    radial-gradient(ellipse 65% 85% at 15% 85%, rgba(10,50,10,0.3) 0%, transparent 60%),
-    linear-gradient(155deg, #060d06 0%, #0a160a 45%, #0d200d 70%, #060d06 100%);
+    radial-gradient(ellipse 80% 70% at 70% 60%, rgba(120,70,20,0.35) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 50% at 85% 75%, rgba(200,120,30,0.18) 0%, transparent 50%),
+    radial-gradient(ellipse 60% 80% at 20% 80%, rgba(60,30,10,0.4) 0%, transparent 60%),
+    linear-gradient(160deg, #0d0b08 0%, #1a1208 40%, #2a1a08 70%, #140e05 100%);
 }
 
 /* ── Layout ── */
