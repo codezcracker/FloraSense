@@ -272,46 +272,68 @@ body {
   object-fit: cover;
 }
 
-/* AR data panel — draggable-looking, centered bottom */
+/* AR data panel — draggable & resizable */
 .ar-panel {
-  position: absolute;
-  bottom: 32px; left: 50%; transform: translateX(-50%);
-  width: min(96vw, 420px);
-  border-radius: 24px;
-  padding: 16px 18px 14px;
+  border-radius: 20px;
+  padding: 0 0 14px;
   z-index: 10;
+  min-width: 260px; min-height: 180px;
+  overflow: hidden;
   /* extra blur so it reads clearly over camera feed */
   backdrop-filter: blur(40px) saturate(200%);
   -webkit-backdrop-filter: blur(40px) saturate(200%);
 }
-.ar-panel-head {
+
+/* Drag handle bar at top */
+.ar-drag-handle {
   display: flex; align-items: center; gap: 8px;
-  margin-bottom: 14px;
+  padding: 10px 14px 10px;
+  cursor: grab; user-select: none;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+  touch-action: none;
 }
+.ar-drag-handle:active { cursor: grabbing; }
+.ar-drag-grip {
+  width: 28px; height: 4px; border-radius: 2px;
+  background: rgba(255,255,255,0.3); flex-shrink: 0;
+}
+
 .ar-close {
-  width: 28px; height: 28px; border-radius: 50%;
+  width: 26px; height: 26px; border-radius: 50%;
   border: 1px solid var(--border);
   background: rgba(255,255,255,0.12);
-  color: var(--text); font-size: 13px;
+  color: var(--text); font-size: 12px;
   cursor: pointer; display: flex; align-items: center; justify-content: center;
-  transition: background .2s; margin-left: 6px;
+  transition: background .2s; margin-left: 4px; flex-shrink: 0;
 }
-.ar-close:hover { background: rgba(224,85,85,0.3); }
+.ar-close:hover { background: rgba(224,85,85,0.4); }
 
 .ar-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
+  padding: 0 14px;
 }
 .ar-cell {
   background: rgba(0,0,0,0.3);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 8px 4px;
   text-align: center;
 }
 .ar-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
 .ar-val   { font-size: 15px; font-weight: 700; margin-top: 3px; line-height: 1; }
+
+/* Resize handle — bottom-right corner */
+.ar-resize-handle {
+  position: absolute; bottom: 0; right: 0;
+  width: 22px; height: 22px;
+  cursor: se-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, rgba(255,220,160,0.4) 50%);
+  border-bottom-right-radius: 20px;
+}
 
 /* ── Responsive ── */
 @media (max-width: 860px) {

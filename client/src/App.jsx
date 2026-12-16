@@ -43,9 +43,13 @@ export default function App() {
   const [now,     setNow]     = useState(Date.now());
   const [arMode,  setArMode]  = useState(false);
   const [arError, setArError] = useState("");
-  const esRef    = useRef(null);
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
+  const esRef      = useRef(null);
+  const videoRef   = useRef(null);
+  const streamRef  = useRef(null);
+  // AR panel drag/resize state (stored in refs to avoid re-renders during drag)
+  const panelRef   = useRef(null);
+  const dragState  = useRef(null); // { startX, startY, startLeft, startTop }
+  const resizeState = useRef(null); // { startX, startY, startW, startH }
 
   const openAR = useCallback(async () => {
     setArError("");
@@ -56,15 +60,23 @@ export default function App() {
       });
       streamRef.current = stream;
       setArMode(true);
-      // attach stream to video element after state update
       setTimeout(() => {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
         }
-      }, 50);
-    } catch (e) {
-      setArError("Camera access denied. Please allow camera permission and try again.");
+        // reset panel to bottom-center
+        if (panelRef.current) {
+          const el = panelRef.current;
+          el.style.width  = "340px";
+          el.style.left   = `${(window.innerWidth - 340) / 2}px`;
+          el.style.top    = `${window.innerHeight - el.offsetHeight - 36}px`;
+          el.style.bottom = "auto";
+          el.style.transform = "none";
+        }
+      }, 60);
+    } catch {
+      setArError("Camera access denied. Allow camera permission and try again.");
     }
   }, []);
 
@@ -74,6 +86,71 @@ export default function App() {
       streamRef.current = null;
     }
     setArMode(false);
+  }, []);
+
+  // Drag handlers
+  const onDragStart = useCallback((e) => {
+    e.preventDefault();
+    const el = panelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    dragState.current = { startX: clientX, startY: clientY, startLeft: rect.left, startTop: rect.top };
+
+    const onMove = (ev) => {
+      if (!dragState.current) return;
+      const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
+      const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
+      const dx = cx - dragState.current.startX;
+      const dy = cy - dragState.current.startY;
+      el.style.left = `${Math.max(0, Math.min(window.innerWidth - el.offsetWidth, dragState.current.startLeft + dx))}px`;
+      el.style.top  = `${Math.max(0, Math.min(window.innerHeight - el.offsetHeight, dragState.current.startTop + dy))}px`;
+    };
+    const onUp = () => {
+      dragState.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("touchend", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("touchmove", onMove, { passive: true });
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("touchend", onUp);
+  }, []);
+
+  // Resize handlers
+  const onResizeStart = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = panelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    resizeState.current = { startX: clientX, startY: clientY, startW: rect.width, startH: rect.height };
+
+    const onMove = (ev) => {
+      if (!resizeState.current) return;
+      const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
+      const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
+      const dw = cx - resizeState.current.startX;
+      const dh = cy - resizeState.current.startY;
+      el.style.width  = `${Math.max(260, resizeState.current.startW + dw)}px`;
+      el.style.height = `${Math.max(180, resizeState.current.startH + dh)}px`;
+    };
+    const onUp = () => {
+      resizeState.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("touchend", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("touchmove", onMove, { passive: true });
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("touchend", onUp);
   }, []);
 
   // tick every second so "ago" text and online/offline status update live
@@ -186,10 +263,21 @@ export default function App() {
           {arMode && (
             <div className="ar-overlay">
               <video ref={videoRef} className="ar-video" autoPlay playsInline muted />
-              <div className="ar-panel glass">
-                <div className="ar-panel-head">
-                  <span className="brand-icon" style={{ fontSize: 14, width: 28, height: 28 }}>🌿</span>
-                  <span style={{ fontWeight: 700, fontSize: 15 }}>FloraSense AR</span>
+
+              {/* Draggable, resizable data panel */}
+              <div
+                ref={panelRef}
+                className="ar-panel glass"
+                style={{ position: "absolute", width: 340, bottom: 36, left: "50%", transform: "translateX(-50%)" }}
+              >
+                {/* Drag handle — grab this bar to move */}
+                <div
+                  className="ar-drag-handle"
+                  onMouseDown={onDragStart}
+                  onTouchStart={onDragStart}
+                >
+                  <div className="ar-drag-grip" />
+                  <span style={{ fontWeight: 700, fontSize: 14, userSelect: "none" }}>🌿 FloraSense AR</span>
                   <div className={`badge${badgeClass}`} style={{ fontSize: 10, padding: "2px 8px", marginLeft: "auto" }}>
                     <div className="bdot" style={{ width: 5, height: 5 }} />
                     {online ? "Live" : latest ? "Disconnected" : "–"}
@@ -235,6 +323,13 @@ export default function App() {
                 <div style={{ marginTop: 10, fontSize: 10, color: "var(--muted)", textAlign: "center" }}>
                   {latest ? `Updated ${ago(age)}` : "Waiting for sensor…"} · <span style={{ color: h.color }}>{h.label}</span>
                 </div>
+
+                {/* Resize handle — bottom-right corner */}
+                <div
+                  className="ar-resize-handle"
+                  onMouseDown={onResizeStart}
+                  onTouchStart={onResizeStart}
+                />
               </div>
             </div>
           )}
