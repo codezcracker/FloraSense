@@ -1,11 +1,12 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip,
   CartesianGrid, ResponsiveContainer,
 } from "recharts";
 
-const MAX_HISTORY = 1000;
-const OFFLINE_AFTER_MS = 15000; // offline if no reading for 15s (ESP32 sends every 10s)
+const MAX_HISTORY    = 1000;
+const OFFLINE_AFTER  = 15000; // 15 s — ESP32 sends every 10 s
+
 const METRICS = [
   { key: "temp",     label: "Temp",        unit: "°C",    digits: 1, color: "#5b9bd5" },
   { key: "ec",       label: "EC",          unit: "µS/cm", digits: 0, color: "#e09244" },
@@ -19,7 +20,7 @@ const METRICS = [
 
 function ago(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s ago`;
+  if (s < 60)   return `${s}s ago`;
   if (s < 3600) return `${Math.round(s / 60)}m ago`;
   return `${Math.round(s / 3600)}h ago`;
 }
@@ -40,16 +41,50 @@ export default function App() {
   const [metric,  setMetric]  = useState("ec");
   const [limit,   setLimit]   = useState(200);
   const [now,     setNow]     = useState(Date.now());
-  const esRef = useRef(null);
+  const [arMode,  setArMode]  = useState(false);
+  const [arError, setArError] = useState("");
+  const esRef    = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
 
-  // tick clock every second so "ago" updates live
+  const openAR = useCallback(async () => {
+    setArError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setArMode(true);
+      // attach stream to video element after state update
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 50);
+    } catch (e) {
+      setArError("Camera access denied. Please allow camera permission and try again.");
+    }
+  }, []);
+
+  const closeAR = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
+    setArMode(false);
+  }, []);
+
+  // tick every second so "ago" text and online/offline status update live
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // SSE: real-time push from server the moment ESP32 posts
+  // SSE connection — real-time push from server the moment ESP32 posts
   useEffect(() => {
+    // pre-load history from REST
     fetch(`/api/readings?limit=${MAX_HISTORY}`)
       .then(r => r.json())
       .then(d => {
@@ -76,7 +111,7 @@ export default function App() {
     return () => es.close();
   }, []);
 
-  // reload history when limit changes
+  // reload history slice when user changes the chart range
   useEffect(() => {
     fetch(`/api/readings?limit=${limit}`)
       .then(r => r.json())
@@ -86,18 +121,19 @@ export default function App() {
 
   const h      = health(latest);
   const age    = latest ? now - latest.time : null;
-  // device is online only if a reading arrived within the last 30 seconds
-  const online = latest != null && age < OFFLINE_AFTER_MS;
+  const online = latest != null && age < OFFLINE_AFTER;
   const dry    = latest && latest.ec === 0;
 
   function v(key, digits = 0) {
     if (!latest) return "–";
-    if (dry && ["ph","n","p","k","salinity","tds"].includes(key)) return "–";
+    if (dry && ["ph", "n", "p", "k", "salinity", "tds"].includes(key)) return "–";
     return latest[key].toFixed(digits);
   }
 
-  const sel = METRICS.find(m => m.key === metric);
+  const sel       = METRICS.find(m => m.key === metric);
   const chartData = history.slice(-limit).map(r => ({ time: r.time, value: r[metric] }));
+
+  const badgeClass = online ? " on" : latest ? " off" : "";
 
   return (
     <>
@@ -130,43 +166,109 @@ export default function App() {
               {latest && <span className="brand-sub">· {ago(age)}</span>}
             </div>
             <div className="topbar-right">
-              <div className={`badge${online ? " on" : latest ? " off" : ""}`}>
+              <button className="ar-btn" onClick={openAR} title="Open AR View">
+                <span>📷</span> AR View
+              </button>
+              <div className={`badge${badgeClass}`}>
                 <div className="bdot" />
                 {online ? "Live" : latest ? "Disconnected" : "Waiting…"}
               </div>
             </div>
           </div>
 
+          {arError && (
+            <div style={{ margin: "10px 24px 0", padding: "10px 14px", background: "rgba(224,85,85,0.15)", border: "1px solid rgba(224,85,85,0.4)", borderRadius: 10, fontSize: 12, color: "#e05555" }}>
+              {arError}
+            </div>
+          )}
+
+          {/* AR Overlay */}
+          {arMode && (
+            <div className="ar-overlay">
+              <video ref={videoRef} className="ar-video" autoPlay playsInline muted />
+              <div className="ar-panel glass">
+                <div className="ar-panel-head">
+                  <span className="brand-icon" style={{ fontSize: 14, width: 28, height: 28 }}>🌿</span>
+                  <span style={{ fontWeight: 700, fontSize: 15 }}>FloraSense AR</span>
+                  <div className={`badge${badgeClass}`} style={{ fontSize: 10, padding: "2px 8px", marginLeft: "auto" }}>
+                    <div className="bdot" style={{ width: 5, height: 5 }} />
+                    {online ? "Live" : latest ? "Disconnected" : "–"}
+                  </div>
+                  <button className="ar-close" onClick={closeAR}>✕</button>
+                </div>
+
+                <div className="ar-grid">
+                  <div className="ar-cell">
+                    <div className="ar-label">🌡 Temp</div>
+                    <div className="ar-val" style={{ color: "var(--blue)" }}>{v("temp", 1)}°C</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">💧 EC</div>
+                    <div className="ar-val" style={{ color: "var(--amber)" }}>{v("ec")} µS</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">⚗ pH</div>
+                    <div className="ar-val" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">🌱 N</div>
+                    <div className="ar-val" style={{ color: "var(--green)" }}>{v("n")}</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">🔵 P</div>
+                    <div className="ar-val" style={{ color: "#a78bfa" }}>{v("p")}</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">🟠 K</div>
+                    <div className="ar-val" style={{ color: "var(--amber)" }}>{v("k")}</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">🌊 TDS</div>
+                    <div className="ar-val" style={{ color: "var(--blue)" }}>{v("tds")}</div>
+                  </div>
+                  <div className="ar-cell">
+                    <div className="ar-label">🧂 Salt</div>
+                    <div className="ar-val" style={{ color: "var(--green)" }}>{v("salinity")}</div>
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 10, fontSize: 10, color: "var(--muted)", textAlign: "center" }}>
+                  {latest ? `Updated ${ago(age)}` : "Waiting for sensor…"} · <span style={{ color: h.color }}>{h.label}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="content">
 
             {/* Stat row 1 */}
             <div className="stat-row">
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color:"var(--amber)"}}>🌡</div>
+                <div className="stat-icon" style={{ color: "var(--amber)" }}>🌡</div>
                 <div>
                   <div className="stat-label">Temperature</div>
-                  <div className="stat-value">{v("temp",1)}°C</div>
+                  <div className="stat-value">{v("temp", 1)}°C</div>
                 </div>
               </div>
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color:"var(--blue)"}}>💧</div>
+                <div className="stat-icon" style={{ color: "var(--blue)" }}>💧</div>
                 <div>
                   <div className="stat-label">Soil EC</div>
-                  <div className="stat-value">{v("ec")} <span style={{fontSize:10,color:"var(--muted)"}}>µS</span></div>
+                  <div className="stat-value">{v("ec")} <span style={{ fontSize: 10, color: "var(--muted)" }}>µS</span></div>
                 </div>
               </div>
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color:"var(--yellow)"}}>⚗</div>
+                <div className="stat-icon" style={{ color: "var(--yellow)" }}>⚗</div>
                 <div>
                   <div className="stat-label">pH</div>
-                  <div className="stat-value">{v("ph",1)}</div>
+                  <div className="stat-value">{v("ph", 1)}</div>
                 </div>
               </div>
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color: h.color}}>🌱</div>
+                <div className="stat-icon" style={{ color: h.color }}>🌱</div>
                 <div>
                   <div className="stat-label">Health</div>
-                  <div className="stat-value" style={{color: h.color, fontSize:13}}>{h.label}</div>
+                  <div className="stat-value" style={{ color: h.color, fontSize: 13 }}>{h.label}</div>
                 </div>
               </div>
             </div>
@@ -174,21 +276,21 @@ export default function App() {
             {/* Stat row 2 */}
             <div className="stat-row">
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color:"var(--blue)"}}>🌊</div>
+                <div className="stat-icon" style={{ color: "var(--blue)" }}>🌊</div>
                 <div>
                   <div className="stat-label">TDS</div>
-                  <div className="stat-value">{v("tds")} <span style={{fontSize:10,color:"var(--muted)"}}>mg/L</span></div>
+                  <div className="stat-value">{v("tds")} <span style={{ fontSize: 10, color: "var(--muted)" }}>mg/L</span></div>
                 </div>
               </div>
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color:"var(--green)"}}>🧂</div>
+                <div className="stat-icon" style={{ color: "var(--green)" }}>🧂</div>
                 <div>
                   <div className="stat-label">Salinity</div>
-                  <div className="stat-value">{v("salinity")} <span style={{fontSize:10,color:"var(--muted)"}}>mg/L</span></div>
+                  <div className="stat-value">{v("salinity")} <span style={{ fontSize: 10, color: "var(--muted)" }}>mg/L</span></div>
                 </div>
               </div>
               <div className="stat-card glass">
-                <div className="stat-icon" style={{color:"var(--amber)"}}>📡</div>
+                <div className="stat-icon" style={{ color: "var(--amber)" }}>📡</div>
                 <div>
                   <div className="stat-label">Readings</div>
                   <div className="stat-value">{history.length}</div>
@@ -199,15 +301,15 @@ export default function App() {
             {/* Device grid */}
             <div className="grid">
 
-              {/* Grow Environment — tall */}
+              {/* Grow Environment — tall card */}
               <div className="card card-tall glass">
                 <div className="card-head">
                   <div className="card-title-row">
                     <span className="card-icon">🌿</span>
                     <span className="card-title">Grow Environment</span>
                   </div>
-                  <div className={`badge${online ? " on" : latest ? " off" : ""}`} style={{fontSize:11,padding:"3px 8px"}}>
-                    <div className="bdot" style={{width:5,height:5}} />
+                  <div className={`badge${badgeClass}`} style={{ fontSize: 11, padding: "3px 8px" }}>
+                    <div className="bdot" style={{ width: 5, height: 5 }} />
                     {online ? "Live" : latest ? "Disconnected" : "–"}
                   </div>
                 </div>
@@ -215,53 +317,59 @@ export default function App() {
                 <div className="env-row">
                   <div className="env-cell">
                     <div className="env-label">Temp</div>
-                    <div className="env-val" style={{color:"var(--blue)"}}>{v("temp",1)}°</div>
+                    <div className="env-val" style={{ color: "var(--blue)" }}>{v("temp", 1)}°</div>
                   </div>
                   <div className="env-cell">
                     <div className="env-label">pH</div>
-                    <div className="env-val" style={{color:"var(--yellow)"}}>{v("ph",1)}</div>
+                    <div className="env-val" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
                   </div>
                   <div className="env-cell">
                     <div className="env-label">EC</div>
-                    <div className="env-val" style={{color:"var(--amber)",fontSize:18}}>{v("ec")}</div>
+                    <div className="env-val" style={{ color: "var(--amber)", fontSize: 18 }}>{v("ec")}</div>
                   </div>
                 </div>
 
                 <div className="npk">
                   <div className="npk-pill">
                     <div className="npk-label">Nitrogen</div>
-                    <div className="npk-val" style={{color:"var(--green)"}}>{v("n")}</div>
+                    <div className="npk-val" style={{ color: "var(--green)" }}>{v("n")}</div>
                   </div>
                   <div className="npk-pill">
                     <div className="npk-label">Phosphorus</div>
-                    <div className="npk-val" style={{color:"#a78bfa"}}>{v("p")}</div>
+                    <div className="npk-val" style={{ color: "#a78bfa" }}>{v("p")}</div>
                   </div>
                   <div className="npk-pill">
                     <div className="npk-label">Potassium</div>
-                    <div className="npk-val" style={{color:"var(--amber)"}}>{v("k")}</div>
+                    <div className="npk-val" style={{ color: "var(--amber)" }}>{v("k")}</div>
                   </div>
                 </div>
 
-                <div style={{marginTop:16,fontSize:11,color:"var(--muted)"}}>
+                <div style={{ marginTop: 16, fontSize: 11, color: "var(--muted)" }}>
                   🔌 ESP32 · Modbus RS485 · {latest ? fmt(latest.time) : "waiting…"}
                 </div>
               </div>
 
               {/* EC */}
               <div className="card glass">
-                <div className="card-head" style={{marginBottom:8}}><div/><div style={{width:8,height:8,borderRadius:"50%",background: dry?"var(--amber)":"var(--green)"}}/></div>
-                <span className="dev-icon" style={{color:"var(--blue)"}}>💧</span>
-                <div className="card-title" style={{marginBottom:4}}>Soil EC</div>
-                <div className="dev-status" style={{color: dry?"var(--amber)":"var(--blue)"}}>{v("ec")} µS/cm</div>
+                <div className="card-head" style={{ marginBottom: 8 }}>
+                  <div />
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: dry ? "var(--amber)" : "var(--green)" }} />
+                </div>
+                <span className="dev-icon" style={{ color: "var(--blue)" }}>💧</span>
+                <div className="card-title" style={{ marginBottom: 4 }}>Soil EC</div>
+                <div className="dev-status" style={{ color: dry ? "var(--amber)" : "var(--blue)" }}>{v("ec")} µS/cm</div>
                 <div className="dev-sub">{dry ? "Probes may be dry" : "Conductivity"}</div>
               </div>
 
               {/* pH */}
               <div className="card glass">
-                <div className="card-head" style={{marginBottom:8}}><div/><div style={{width:8,height:8,borderRadius:"50%",background:"var(--yellow)"}}/></div>
-                <span className="dev-icon" style={{color:"var(--yellow)"}}>⚗</span>
-                <div className="card-title" style={{marginBottom:4}}>pH Level</div>
-                <div className="dev-status" style={{color:"var(--yellow)"}}>{v("ph",1)}</div>
+                <div className="card-head" style={{ marginBottom: 8 }}>
+                  <div />
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--yellow)" }} />
+                </div>
+                <span className="dev-icon" style={{ color: "var(--yellow)" }}>⚗</span>
+                <div className="card-title" style={{ marginBottom: 4 }}>pH Level</div>
+                <div className="dev-status" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
                 <div className="dev-sub">
                   {!latest ? "–" : latest.ph < 5.5 ? "Too acidic" : latest.ph > 7.0 ? "Too alkaline" : "Optimal 5.5–7.0"}
                 </div>
@@ -275,7 +383,7 @@ export default function App() {
                     <span className="card-title">TDS</span>
                   </div>
                 </div>
-                <div className="dev-status" style={{color:"var(--blue)"}}>{v("tds")} mg/L</div>
+                <div className="dev-status" style={{ color: "var(--blue)" }}>{v("tds")} mg/L</div>
                 <div className="dev-sub">Total dissolved solids</div>
               </div>
 
@@ -283,26 +391,27 @@ export default function App() {
               <div className="card glass">
                 <div className="card-head">
                   <div className="card-title-row">
-                    <span className="card-icon" style={{color:"var(--green)"}}>🧂</span>
+                    <span className="card-icon" style={{ color: "var(--green)" }}>🧂</span>
                     <span className="card-title">Salinity</span>
                   </div>
                 </div>
-                <div className="dev-status" style={{color:"var(--green)"}}>{v("salinity")} mg/L</div>
+                <div className="dev-status" style={{ color: "var(--green)" }}>{v("salinity")} mg/L</div>
                 <div className="dev-sub">Soil salt content</div>
               </div>
 
-              {/* Device */}
+              {/* Device status */}
               <div className="card glass">
                 <div className="card-head">
                   <div className="card-title-row">
                     <span className="card-icon">📡</span>
                     <span className="card-title">ESP32 Sensor</span>
                   </div>
-                  <div className={`badge${online?" on":latest?" off":""}`} style={{fontSize:10,padding:"2px 7px"}}>
-                    <div className="bdot" style={{width:5,height:5}}/>{online?"Live":latest?"Off":"–"}
+                  <div className={`badge${badgeClass}`} style={{ fontSize: 10, padding: "2px 7px" }}>
+                    <div className="bdot" style={{ width: 5, height: 5 }} />
+                    {online ? "Live" : latest ? "Off" : "–"}
                   </div>
                 </div>
-                <div className="dev-status" style={{color: online ? "var(--green)" : latest ? "#e05555" : "var(--muted)"}}>
+                <div className="dev-status" style={{ color: online ? "var(--green)" : latest ? "#e05555" : "var(--muted)" }}>
                   {online ? "Connected" : latest ? "Disconnected" : "Waiting…"}
                 </div>
                 <div className="dev-sub">{latest ? `Last seen ${ago(age)}` : "No data yet"}</div>
@@ -314,21 +423,25 @@ export default function App() {
             <div className="chart-card glass">
               <div className="chart-head">
                 <div>
-                  <div className="chart-title">Sensor History — {sel.label}{sel.unit ? ` (${sel.unit})` : ""}</div>
+                  <div className="chart-title">
+                    Sensor History — {sel.label}{sel.unit ? ` (${sel.unit})` : ""}
+                  </div>
                   <div className="metric-tabs">
                     {METRICS.map(m => (
-                      <button key={m.key}
-                        className={`mtab${metric===m.key?" active":""}`}
-                        style={metric===m.key ? {background:`${m.color}22`,borderColor:m.color,color:m.color} : {}}
-                        onClick={() => setMetric(m.key)}>
+                      <button
+                        key={m.key}
+                        className={`mtab${metric === m.key ? " active" : ""}`}
+                        style={metric === m.key ? { background: `${m.color}22`, borderColor: m.color, color: m.color } : {}}
+                        onClick={() => setMetric(m.key)}
+                      >
                         {m.label}
                       </button>
                     ))}
                   </div>
                 </div>
                 <div className="range-tabs">
-                  {[50,200,500].map(n => (
-                    <button key={n} className={`rtab${limit===n?" active":""}`} onClick={() => setLimit(n)}>
+                  {[50, 200, 500].map(n => (
+                    <button key={n} className={`rtab${limit === n ? " active" : ""}`} onClick={() => setLimit(n)}>
                       {n}
                     </button>
                   ))}
@@ -336,20 +449,22 @@ export default function App() {
               </div>
               <div className="chart-wrap">
                 {chartData.length === 0 ? (
-                  <div style={{textAlign:"center",paddingTop:70,color:"var(--muted)",fontSize:13}}>
+                  <div style={{ textAlign: "center", paddingTop: 70, color: "var(--muted)", fontSize: 13 }}>
                     Waiting for first reading from ESP32…
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{top:4,right:12,bottom:0,left:0}}>
+                    <LineChart data={chartData} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
                       <XAxis dataKey="time" tickFormatter={fmt} minTickGap={70}
-                        stroke="rgba(255,255,255,0.15)" tick={{fontSize:10,fill:"var(--muted)"}} />
+                        stroke="rgba(255,255,255,0.15)" tick={{ fontSize: 10, fill: "var(--muted)" }} />
                       <YAxis stroke="rgba(255,255,255,0.15)"
-                        tick={{fontSize:10,fill:"var(--muted)"}} width={44} domain={["auto","auto"]} />
-                      <Tooltip labelFormatter={fmt}
+                        tick={{ fontSize: 10, fill: "var(--muted)" }} width={44} domain={["auto", "auto"]} />
+                      <Tooltip
+                        labelFormatter={fmt}
                         formatter={val => [`${Number(val).toFixed(sel.digits)} ${sel.unit}`, sel.label]}
-                        contentStyle={{background:"rgba(10,20,10,0.95)",border:"1px solid rgba(255,255,255,0.12)",borderRadius:10,color:"#f0ede8",fontSize:12}} />
+                        contentStyle={{ background: "rgba(10,20,10,0.95)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, color: "#f0ede8", fontSize: 12 }}
+                      />
                       <Line type="monotone" dataKey="value" stroke={sel.color}
                         strokeWidth={2} dot={false} isAnimationActive={false} />
                     </LineChart>

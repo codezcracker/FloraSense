@@ -1,17 +1,17 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --card: rgba(38,32,22,0.72);
+  --card:       rgba(38,32,22,0.72);
   --card-hover: rgba(52,44,30,0.88);
-  --border: rgba(255,220,160,0.1);
-  --shine: rgba(255,220,160,0.2);
-  --text: #f0ede8;
-  --muted: rgba(240,237,232,0.5);
-  --blue: #5b9bd5;
-  --amber: #e09244;
-  --green: #5cbc7a;
-  --yellow: #e8c44a;
-  --sidebar: 68px;
+  --border:     rgba(255,220,160,0.1);
+  --shine:      rgba(255,220,160,0.2);
+  --text:       #f0ede8;
+  --muted:      rgba(240,237,232,0.5);
+  --blue:       #5b9bd5;
+  --amber:      #e09244;
+  --green:      #5cbc7a;
+  --yellow:     #e8c44a;
+  --sidebar:    68px;
 }
 
 html, body, #root {
@@ -26,6 +26,7 @@ body {
   color: var(--text);
 }
 
+/* Animated warm background */
 .bg {
   position: fixed; inset: 0; z-index: 0;
   background:
@@ -63,7 +64,7 @@ body {
   font-size: 19px; transition: all .2s;
   user-select: none;
 }
-.si:hover { background: rgba(255,255,255,0.09); color: var(--text); }
+.si:hover  { background: rgba(255,255,255,0.09); color: var(--text); }
 .si.active { background: rgba(255,255,255,0.13); color: var(--text); }
 .sep { width: 30px; height: 1px; background: var(--border); margin: 6px 0; }
 .si-bottom { margin-top: auto; }
@@ -97,9 +98,10 @@ body {
   font-size: 17px;
 }
 .brand-name { font-size: 19px; font-weight: 700; letter-spacing: -0.4px; }
-.brand-sub { font-size: 12px; color: var(--muted); margin-left: 6px; }
+.brand-sub  { font-size: 12px; color: var(--muted); margin-left: 6px; }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 
+/* ── Status badge ── */
 .badge {
   display: flex; align-items: center; gap: 6px;
   padding: 5px 11px; border-radius: 999px;
@@ -108,32 +110,12 @@ body {
   font-size: 12px; color: var(--muted);
   backdrop-filter: blur(8px);
 }
-.badge.on  { color: var(--green);  border-color: rgba(92,188,122,0.35); }
+.badge.on  { color: var(--green); border-color: rgba(92,188,122,0.35); }
 .badge.off { color: #e05555;      border-color: rgba(224,85,85,0.35); }
 .bdot { width: 6px; height: 6px; border-radius: 50%; background: #444; flex-shrink: 0; }
 .badge.on  .bdot { background: var(--green); animation: pulse 2s infinite; }
 .badge.off .bdot { background: #e05555; }
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
-
-/* ── Zone tabs ── */
-.tabs {
-  display: flex; align-items: center;
-  padding: 14px 24px 0;
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto; flex-shrink: 0;
-  gap: 2px;
-}
-.tabs::-webkit-scrollbar { display: none; }
-.tab {
-  padding: 9px 16px 11px;
-  font-size: 13px; font-weight: 500;
-  color: var(--muted); cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition: all .2s; white-space: nowrap;
-  user-select: none;
-}
-.tab:hover { color: var(--text); }
-.tab.active { color: var(--text); border-bottom-color: var(--green); }
 
 /* ── Content ── */
 .content {
@@ -158,14 +140,18 @@ body {
 }
 
 /* ── Stat row ── */
-.stat-row { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.stat-row {
+  display: flex; gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
 .stat-card {
   flex: 1; min-width: 130px;
   padding: 13px 16px;
   border-radius: 18px;
   display: flex; align-items: center; gap: 12px;
 }
-.stat-icon { font-size: 21px; flex-shrink: 0; }
+.stat-icon  { font-size: 21px; flex-shrink: 0; }
 .stat-label { font-size: 10px; color: var(--muted); font-weight: 500; letter-spacing: 0.4px; text-transform: uppercase; }
 .stat-value { font-size: 15px; font-weight: 700; margin-top: 2px; line-height: 1; }
 
@@ -188,12 +174,12 @@ body {
   justify-content: space-between; margin-bottom: 14px;
 }
 .card-title-row { display: flex; align-items: center; gap: 8px; }
-.card-icon { font-size: 20px; }
+.card-icon  { font-size: 20px; }
 .card-title { font-size: 14px; font-weight: 600; }
 
-/* Env temps */
+/* Environment row (Temp / pH / EC) */
 .env-row {
-  display: flex; align-items: stretch; gap: 0;
+  display: flex; align-items: stretch;
   margin-bottom: 16px;
   background: rgba(0,0,0,0.2);
   border-radius: 14px; overflow: hidden;
@@ -205,9 +191,9 @@ body {
 }
 .env-cell:last-child { border-right: none; }
 .env-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-.env-val { font-size: 22px; font-weight: 700; margin-top: 4px; line-height: 1; }
+.env-val   { font-size: 22px; font-weight: 700; margin-top: 4px; line-height: 1; }
 
-/* NPK */
+/* NPK pills */
 .npk { display: flex; gap: 8px; margin-top: 12px; }
 .npk-pill {
   flex: 1; text-align: center;
@@ -216,14 +202,14 @@ body {
   border-radius: 12px; padding: 10px 4px;
 }
 .npk-label { font-size: 9px; color: var(--muted); letter-spacing: 0.6px; text-transform: uppercase; }
-.npk-val { font-size: 16px; font-weight: 700; margin-top: 3px; }
+.npk-val   { font-size: 16px; font-weight: 700; margin-top: 3px; }
 
-/* Device status */
+/* Device card */
 .dev-status { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
-.dev-sub { font-size: 11px; color: var(--muted); }
-.dev-icon { font-size: 32px; margin-bottom: 10px; display: block; }
+.dev-sub    { font-size: 11px; color: var(--muted); }
+.dev-icon   { font-size: 32px; margin-bottom: 10px; display: block; }
 
-/* Chart card */
+/* ── Chart card ── */
 .chart-card {
   border-radius: 22px;
   padding: 18px;
@@ -244,7 +230,7 @@ body {
   color: var(--muted); cursor: pointer;
   transition: all .15s; user-select: none;
 }
-.mtab:hover { color: var(--text); }
+.mtab:hover  { color: var(--text); }
 .mtab.active { color: #fff; }
 
 .range-tabs { display: flex; gap: 5px; flex-shrink: 0; }
@@ -259,7 +245,75 @@ body {
 
 .chart-wrap { height: 200px; }
 
-/* Responsive */
+/* ── AR button ── */
+.ar-btn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 13px; border-radius: 999px;
+  border: 1px solid rgba(255,220,160,0.3);
+  background: rgba(255,255,255,0.08);
+  color: var(--text); font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all .2s;
+  backdrop-filter: blur(8px);
+}
+.ar-btn:hover {
+  background: rgba(255,255,255,0.15);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+/* ── AR fullscreen overlay ── */
+.ar-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  background: #000;
+}
+.ar-video {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+}
+
+/* AR data panel — draggable-looking, centered bottom */
+.ar-panel {
+  position: absolute;
+  bottom: 32px; left: 50%; transform: translateX(-50%);
+  width: min(96vw, 420px);
+  border-radius: 24px;
+  padding: 16px 18px 14px;
+  z-index: 10;
+  /* extra blur so it reads clearly over camera feed */
+  backdrop-filter: blur(40px) saturate(200%);
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+}
+.ar-panel-head {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 14px;
+}
+.ar-close {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.12);
+  color: var(--text); font-size: 13px;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  transition: background .2s; margin-left: 6px;
+}
+.ar-close:hover { background: rgba(224,85,85,0.3); }
+
+.ar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.ar-cell {
+  background: rgba(0,0,0,0.3);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 4px;
+  text-align: center;
+}
+.ar-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+.ar-val   { font-size: 15px; font-weight: 700; margin-top: 3px; line-height: 1; }
+
+/* ── Responsive ── */
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr 1fr; }
   .card-tall { grid-row: span 1; }
@@ -270,10 +324,5 @@ body {
   .grid { grid-template-columns: 1fr; }
   .stat-card { min-width: 120px; }
   .topbar, .content { padding-left: 14px; padding-right: 14px; }
-  .tabs { padding-left: 14px; }
   .env-val { font-size: 18px; }
 }
-
-/* Spinner */
-.spin { animation: spin 2s linear infinite; display: inline-block; }
-@keyframes spin { to { transform: rotate(360deg); } }

@@ -14,6 +14,7 @@ const DATA_DIR  = path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "readings.jsonl");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
+// Load persisted readings on startup
 let readings = [];
 if (fs.existsSync(DATA_FILE)) {
   readings = fs.readFileSync(DATA_FILE, "utf8")
@@ -21,6 +22,7 @@ if (fs.existsSync(DATA_FILE)) {
     .slice(-MAX_KEEP)
     .map(l => { try { return JSON.parse(l); } catch { return null; } })
     .filter(Boolean);
+  console.log(`Loaded ${readings.length} stored readings.`);
 }
 let writesSinceTrim = 0;
 
@@ -56,13 +58,14 @@ app.post("/api/readings", (req, res) => {
 
   readings.push(reading);
   if (readings.length > MAX_KEEP) readings.shift();
+
   fs.appendFile(DATA_FILE, JSON.stringify(reading) + "\n", () => {});
   if (++writesSinceTrim >= 1000) {
     writesSinceTrim = 0;
     fs.writeFile(DATA_FILE, readings.map(r => JSON.stringify(r)).join("\n") + "\n", () => {});
   }
 
-  broadcast(reading); // push to all SSE clients instantly
+  broadcast(reading);
   res.json({ ok: true });
 });
 
@@ -73,11 +76,11 @@ app.get("/api/stream", (req, res) => {
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders();
 
-  // send latest reading immediately on connect
+  // send the latest reading immediately on connect
   const last = readings[readings.length - 1];
   if (last) res.write(`data: ${JSON.stringify(last)}\n\n`);
 
-  // keepalive ping every 20s so Render doesn't close the connection
+  // keepalive ping every 20s so Render doesn't close the idle connection
   const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 20000);
 
   sseClients.add(res);
@@ -96,7 +99,7 @@ app.get("/api/readings", (req, res) => {
 
 app.get("/api/health", (req, res) => res.json({ ok: true, count: readings.length }));
 
-// ---- serve built React app ----
+// ---- Serve built React app ----
 const DIST = path.join(__dirname, "..", "client", "dist");
 if (fs.existsSync(DIST)) {
   app.use(express.static(DIST));
@@ -104,7 +107,7 @@ if (fs.existsSync(DIST)) {
 }
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`FloraSense server on http://0.0.0.0:${PORT}`);
+  console.log(`FloraSense server listening on http://0.0.0.0:${PORT}`);
   if (API_KEY === "change-me-soil-key")
-    console.log("Warning: using default API key.");
+    console.log("WARNING: using default API key – set API_KEY env var.");
 });

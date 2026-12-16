@@ -12,13 +12,10 @@
 #include <HTTPClient.h>
 
 // ======== EDIT THESE ========
-const char* WIFI_SSID = "YOUR_WIFI_SSID";   // ← replace with your 2.4 GHz SSID
-const char* WIFI_PASS = "YOUR_WIFI_PASS";   // ← replace with your WiFi password
-
-// Your server address. For a server on your computer use its LAN IP,
-// for example "http://192.168.1.50:3001/api/readings"
-const char* SERVER_URL = "https://YOUR_RENDER_APP.onrender.com/api/readings";  // ← your Render URL
-const char* API_KEY    = "change-me-soil-key";   // must match the server's API_KEY
+const char* WIFI_SSID  = "Qureshi";
+const char* WIFI_PASS  = "65327050";
+const char* SERVER_URL = "https://florasense-1s7u.onrender.com/api/readings";
+const char* API_KEY    = "IFJLaFxHsSmcrzjTcBOZZyKZertw8aGfwWxsPE2nIsI=";
 const char* DEVICE_ID  = "soil-1";
 // ============================
 
