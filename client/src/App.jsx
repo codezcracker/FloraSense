@@ -41,18 +41,24 @@ export default function App() {
   const [metric,  setMetric]  = useState("ec");
   const [limit,   setLimit]   = useState(200);
   const [now,     setNow]     = useState(Date.now());
-  const [arMode,  setArMode]  = useState(false);
-  const [arError, setArError] = useState("");
-  const esRef      = useRef(null);
-  const videoRef   = useRef(null);
-  const streamRef  = useRef(null);
-  // AR panel drag/resize state (stored in refs to avoid re-renders during drag)
-  const panelRef   = useRef(null);
-  const dragState  = useRef(null); // { startX, startY, startLeft, startTop }
-  const resizeState = useRef(null); // { startX, startY, startW, startH }
+  const [arMode,   setArMode]   = useState(false);
+  const [arPlaced, setArPlaced] = useState(false); // has user tapped to place
+  const [arError,  setArError]  = useState("");
+  const esRef       = useRef(null);
+  const videoRef    = useRef(null);
+  const streamRef   = useRef(null);
+  const panelRef    = useRef(null);
+  // World anchor: the screen position + orientation snapshot at placement time
+  const anchorRef   = useRef(null); // { screenX, screenY, alpha, beta, gamma }
+  const orientRef   = useRef({ alpha: 0, beta: 0, gamma: 0 });
+  const rafRef      = useRef(null);
+  // px per degree — tuned to typical 60° phone camera FOV on a ~400px wide screen
+  const PX_PER_DEG  = 7;
 
   const openAR = useCallback(async () => {
     setArError("");
+    setArPlaced(false);
+    anchorRef.current = null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
@@ -65,16 +71,7 @@ export default function App() {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
         }
-        // reset panel to bottom-center
-        if (panelRef.current) {
-          const el = panelRef.current;
-          el.style.width  = "340px";
-          el.style.left   = `${(window.innerWidth - 340) / 2}px`;
-          el.style.top    = `${window.innerHeight - el.offsetHeight - 36}px`;
-          el.style.bottom = "auto";
-          el.style.transform = "none";
-        }
-      }, 60);
+      }, 50);
     } catch {
       setArError("Camera access denied. Allow camera permission and try again.");
     }
@@ -85,72 +82,76 @@ export default function App() {
       streamRef.current.getTracks().forEach(t => t.stop());
       streamRef.current = null;
     }
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     setArMode(false);
+    setArPlaced(false);
+    anchorRef.current = null;
   }, []);
 
-  // Drag handlers
-  const onDragStart = useCallback((e) => {
-    e.preventDefault();
-    const el = panelRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
+  // Start orientation tracking when AR opens
+  useEffect(() => {
+    if (!arMode) return;
+
+    const handler = (e) => {
+      orientRef.current = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
+    };
+
+    // iOS 13+ requires permission for DeviceOrientationEvent
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      DeviceOrientationEvent.requestPermission().then(state => {
+        if (state === "granted") window.addEventListener("deviceorientation", handler);
+      }).catch(() => {});
+    } else {
+      window.addEventListener("deviceorientation", handler);
+    }
+
+    return () => window.removeEventListener("deviceorientation", handler);
+  }, [arMode]);
+
+  // rAF loop: update panel position based on orientation delta from anchor
+  useEffect(() => {
+    if (!arMode) return;
+
+    const tick = () => {
+      rafRef.current = requestAnimationFrame(tick);
+      const el = panelRef.current;
+      if (!el || !anchorRef.current) return;
+
+      const { screenX, screenY, alpha: a0, beta: b0, gamma: g0 } = anchorRef.current;
+      const { alpha, beta, gamma } = orientRef.current;
+
+      // Handle alpha wraparound (0–360)
+      let dAlpha = alpha - a0;
+      if (dAlpha >  180) dAlpha -= 360;
+      if (dAlpha < -180) dAlpha += 360;
+      const dBeta  = beta  - b0;
+      const dGamma = gamma - g0;
+
+      // Horizontal: alpha (compass yaw) + gamma (tilt)
+      const dx = -(dAlpha + dGamma * 0.5) * PX_PER_DEG;
+      // Vertical: beta (pitch)
+      const dy = -dBeta * PX_PER_DEG;
+
+      const W = el.offsetWidth;
+      const H = el.offsetHeight;
+      const newX = Math.max(0, Math.min(window.innerWidth  - W, screenX + dx - W / 2));
+      const newY = Math.max(0, Math.min(window.innerHeight - H, screenY + dy - H / 2));
+
+      el.style.left = `${newX}px`;
+      el.style.top  = `${newY}px`;
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
+  }, [arMode]);
+
+  // Tap on camera to place/re-place anchor
+  const onArTap = useCallback((e) => {
+    if (e.target.closest(".ar-panel")) return; // ignore taps on the panel itself
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    dragState.current = { startX: clientX, startY: clientY, startLeft: rect.left, startTop: rect.top };
-
-    const onMove = (ev) => {
-      if (!dragState.current) return;
-      const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
-      const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
-      const dx = cx - dragState.current.startX;
-      const dy = cy - dragState.current.startY;
-      el.style.left = `${Math.max(0, Math.min(window.innerWidth - el.offsetWidth, dragState.current.startLeft + dx))}px`;
-      el.style.top  = `${Math.max(0, Math.min(window.innerHeight - el.offsetHeight, dragState.current.startTop + dy))}px`;
-    };
-    const onUp = () => {
-      dragState.current = null;
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("touchmove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      window.removeEventListener("touchend", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("touchmove", onMove, { passive: true });
-    window.addEventListener("mouseup", onUp);
-    window.addEventListener("touchend", onUp);
-  }, []);
-
-  // Resize handlers
-  const onResizeStart = useCallback((e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const el = panelRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    resizeState.current = { startX: clientX, startY: clientY, startW: rect.width, startH: rect.height };
-
-    const onMove = (ev) => {
-      if (!resizeState.current) return;
-      const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
-      const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
-      const dw = cx - resizeState.current.startX;
-      const dh = cy - resizeState.current.startY;
-      el.style.width  = `${Math.max(260, resizeState.current.startW + dw)}px`;
-      el.style.height = `${Math.max(180, resizeState.current.startH + dh)}px`;
-    };
-    const onUp = () => {
-      resizeState.current = null;
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("touchmove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      window.removeEventListener("touchend", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("touchmove", onMove, { passive: true });
-    window.addEventListener("mouseup", onUp);
-    window.addEventListener("touchend", onUp);
+    const { alpha, beta, gamma } = orientRef.current;
+    anchorRef.current = { screenX: clientX, screenY: clientY, alpha, beta, gamma };
+    setArPlaced(true);
   }, []);
 
   // tick every second so "ago" text and online/offline status update live
@@ -261,76 +262,91 @@ export default function App() {
 
           {/* AR Overlay */}
           {arMode && (
-            <div className="ar-overlay">
+            <div
+              className="ar-overlay"
+              onClick={onArTap}
+              onTouchEnd={onArTap}
+            >
               <video ref={videoRef} className="ar-video" autoPlay playsInline muted />
 
-              {/* Draggable, resizable data panel */}
-              <div
-                ref={panelRef}
-                className="ar-panel glass"
-                style={{ position: "absolute", width: 340, bottom: 36, left: "50%", transform: "translateX(-50%)" }}
-              >
-                {/* Drag handle — grab this bar to move */}
+              {/* Crosshair + instruction before placement */}
+              {!arPlaced && (
+                <div className="ar-crosshair">
+                  <div className="ar-crosshair-ring" />
+                  <div className="ar-crosshair-dot" />
+                  <div className="ar-hint">Tap anywhere to place data in the air</div>
+                </div>
+              )}
+
+              {/* Re-place hint after placement */}
+              {arPlaced && (
+                <div className="ar-rehint">Tap anywhere to re-place</div>
+              )}
+
+              {/* World-anchored data panel — position driven by rAF loop */}
+              {arPlaced && (
                 <div
-                  className="ar-drag-handle"
-                  onMouseDown={onDragStart}
-                  onTouchStart={onDragStart}
+                  ref={panelRef}
+                  className="ar-panel glass"
+                  style={{ position: "absolute", width: 300, left: -9999, top: -9999 }}
                 >
-                  <div className="ar-drag-grip" />
-                  <span style={{ fontWeight: 700, fontSize: 14, userSelect: "none" }}>🌿 FloraSense AR</span>
-                  <div className={`badge${badgeClass}`} style={{ fontSize: 10, padding: "2px 8px", marginLeft: "auto" }}>
-                    <div className="bdot" style={{ width: 5, height: 5 }} />
-                    {online ? "Live" : latest ? "Disconnected" : "–"}
+                  <div className="ar-panel-head">
+                    <span style={{ fontWeight: 700, fontSize: 13, userSelect: "none" }}>🌿 FloraSense</span>
+                    <div className={`badge${badgeClass}`} style={{ fontSize: 10, padding: "2px 8px", marginLeft: "auto" }}>
+                      <div className="bdot" style={{ width: 5, height: 5 }} />
+                      {online ? "Live" : latest ? "Off" : "–"}
+                    </div>
+                    <button className="ar-close" onClick={(e) => { e.stopPropagation(); closeAR(); }}>✕</button>
                   </div>
-                  <button className="ar-close" onClick={closeAR}>✕</button>
-                </div>
 
-                <div className="ar-grid">
-                  <div className="ar-cell">
-                    <div className="ar-label">🌡 Temp</div>
-                    <div className="ar-val" style={{ color: "var(--blue)" }}>{v("temp", 1)}°C</div>
+                  <div className="ar-grid">
+                    <div className="ar-cell">
+                      <div className="ar-label">🌡 Temp</div>
+                      <div className="ar-val" style={{ color: "var(--blue)" }}>{v("temp", 1)}°C</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">💧 EC</div>
+                      <div className="ar-val" style={{ color: "var(--amber)" }}>{v("ec")} µS</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">⚗ pH</div>
+                      <div className="ar-val" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">🌱 N</div>
+                      <div className="ar-val" style={{ color: "var(--green)" }}>{v("n")}</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">🔵 P</div>
+                      <div className="ar-val" style={{ color: "#a78bfa" }}>{v("p")}</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">🟠 K</div>
+                      <div className="ar-val" style={{ color: "var(--amber)" }}>{v("k")}</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">🌊 TDS</div>
+                      <div className="ar-val" style={{ color: "var(--blue)" }}>{v("tds")}</div>
+                    </div>
+                    <div className="ar-cell">
+                      <div className="ar-label">🧂 Salt</div>
+                      <div className="ar-val" style={{ color: "var(--green)" }}>{v("salinity")}</div>
+                    </div>
                   </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">💧 EC</div>
-                    <div className="ar-val" style={{ color: "var(--amber)" }}>{v("ec")} µS</div>
-                  </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">⚗ pH</div>
-                    <div className="ar-val" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
-                  </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">🌱 N</div>
-                    <div className="ar-val" style={{ color: "var(--green)" }}>{v("n")}</div>
-                  </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">🔵 P</div>
-                    <div className="ar-val" style={{ color: "#a78bfa" }}>{v("p")}</div>
-                  </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">🟠 K</div>
-                    <div className="ar-val" style={{ color: "var(--amber)" }}>{v("k")}</div>
-                  </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">🌊 TDS</div>
-                    <div className="ar-val" style={{ color: "var(--blue)" }}>{v("tds")}</div>
-                  </div>
-                  <div className="ar-cell">
-                    <div className="ar-label">🧂 Salt</div>
-                    <div className="ar-val" style={{ color: "var(--green)" }}>{v("salinity")}</div>
+
+                  <div style={{ marginTop: 8, fontSize: 10, color: "var(--muted)", textAlign: "center", padding: "0 2px" }}>
+                    {latest ? `${ago(age)}` : "waiting…"} · <span style={{ color: h.color }}>{h.label}</span>
                   </div>
                 </div>
+              )}
 
-                <div style={{ marginTop: 10, fontSize: 10, color: "var(--muted)", textAlign: "center" }}>
-                  {latest ? `Updated ${ago(age)}` : "Waiting for sensor…"} · <span style={{ color: h.color }}>{h.label}</span>
-                </div>
-
-                {/* Resize handle — bottom-right corner */}
-                <div
-                  className="ar-resize-handle"
-                  onMouseDown={onResizeStart}
-                  onTouchStart={onResizeStart}
-                />
-              </div>
+              {/* Close button always visible */}
+              {!arPlaced && (
+                <button
+                  className="ar-exit-btn"
+                  onClick={(e) => { e.stopPropagation(); closeAR(); }}
+                >✕ Exit AR</button>
+              )}
             </div>
           )}
 
