@@ -5,7 +5,7 @@ import {
 } from "recharts";
 
 const MAX_HISTORY = 1000;
-const OFFLINE_AFTER_MS = 30000; // device is "offline" if no reading for 30s
+const OFFLINE_AFTER_MS = 15000; // offline if no reading for 15s (ESP32 sends every 10s)
 const METRICS = [
   { key: "temp",     label: "Temp",        unit: "°C",    digits: 1, color: "#5b9bd5" },
   { key: "ec",       label: "EC",          unit: "µS/cm", digits: 0, color: "#e09244" },
@@ -130,9 +130,9 @@ export default function App() {
               {latest && <span className="brand-sub">· {ago(age)}</span>}
             </div>
             <div className="topbar-right">
-              <div className={`badge${online ? " on" : ""}`}>
+              <div className={`badge${online ? " on" : latest ? " off" : ""}`}>
                 <div className="bdot" />
-                {online ? "Live" : "Offline"}
+                {online ? "Live" : latest ? "Disconnected" : "Waiting…"}
               </div>
             </div>
           </div>
@@ -206,9 +206,9 @@ export default function App() {
                     <span className="card-icon">🌿</span>
                     <span className="card-title">Grow Environment</span>
                   </div>
-                  <div className={`badge${online ? " on" : ""}`} style={{fontSize:11,padding:"3px 8px"}}>
+                  <div className={`badge${online ? " on" : latest ? " off" : ""}`} style={{fontSize:11,padding:"3px 8px"}}>
                     <div className="bdot" style={{width:5,height:5}} />
-                    {online ? "Live" : "–"}
+                    {online ? "Live" : latest ? "Disconnected" : "–"}
                   </div>
                 </div>
 
@@ -298,14 +298,14 @@ export default function App() {
                     <span className="card-icon">📡</span>
                     <span className="card-title">ESP32 Sensor</span>
                   </div>
-                  <div className={`badge${online?" on":""}`} style={{fontSize:10,padding:"2px 7px"}}>
-                    <div className="bdot" style={{width:5,height:5}}/>{online?"Live":"–"}
+                  <div className={`badge${online?" on":latest?" off":""}`} style={{fontSize:10,padding:"2px 7px"}}>
+                    <div className="bdot" style={{width:5,height:5}}/>{online?"Live":latest?"Off":"–"}
                   </div>
                 </div>
-                <div className="dev-status" style={{color: online?"var(--green)":"var(--muted)"}}>
-                  {online ? "Connected" : "Waiting…"}
+                <div className="dev-status" style={{color: online ? "var(--green)" : latest ? "#e05555" : "var(--muted)"}}>
+                  {online ? "Connected" : latest ? "Disconnected" : "Waiting…"}
                 </div>
-                <div className="dev-sub">{latest ? `Updated ${ago(age)}` : "No data yet"}</div>
+                <div className="dev-sub">{latest ? `Last seen ${ago(age)}` : "No data yet"}</div>
               </div>
 
             </div>
