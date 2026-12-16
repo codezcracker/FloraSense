@@ -6,30 +6,33 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const PORT = process.env.PORT || 3001;
+const PORT    = process.env.PORT || 3001;
 const API_KEY = process.env.API_KEY || "change-me-soil-key";
-const MAX_KEEP = 5000; // readings kept in memory and on disk
+const MAX_KEEP = 5000;
 
-const DATA_DIR = path.join(__dirname, "data");
+const DATA_DIR  = path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "readings.jsonl");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// ---- load previous readings (last MAX_KEEP lines) ----
 let readings = [];
 if (fs.existsSync(DATA_FILE)) {
-  const lines = fs.readFileSync(DATA_FILE, "utf8").split("\n").filter(Boolean);
-  readings = lines
+  readings = fs.readFileSync(DATA_FILE, "utf8")
+    .split("\n").filter(Boolean)
     .slice(-MAX_KEEP)
-    .map((l) => {
-      try {
-        return JSON.parse(l);
-      } catch {
-        return null;
-      }
-    })
+    .map(l => { try { return JSON.parse(l); } catch { return null; } })
     .filter(Boolean);
 }
 let writesSinceTrim = 0;
+
+// SSE subscribers
+const sseClients = new Set();
+
+function broadcast(reading) {
+  const data = `data: ${JSON.stringify(reading)}\n\n`;
+  for (const res of sseClients) {
+    try { res.write(data); } catch { sseClients.delete(res); }
+  }
+}
 
 const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 
@@ -39,35 +42,51 @@ app.use(express.json({ limit: "10kb" }));
 
 // ---- ESP32 posts here ----
 app.post("/api/readings", (req, res) => {
-  if (req.get("x-api-key") !== API_KEY) {
+  if (req.get("x-api-key") !== API_KEY)
     return res.status(401).json({ error: "bad api key" });
-  }
+
   const body = req.body || {};
   const reading = { time: Date.now(), device: String(body.device || "soil-1") };
   for (const f of FIELDS) {
     const v = Number(body[f]);
-    if (!Number.isFinite(v)) {
+    if (!Number.isFinite(v))
       return res.status(400).json({ error: `missing or invalid field: ${f}` });
-    }
     reading[f] = v;
   }
 
   readings.push(reading);
   if (readings.length > MAX_KEEP) readings.shift();
   fs.appendFile(DATA_FILE, JSON.stringify(reading) + "\n", () => {});
-
-  // keep the file from growing forever
   if (++writesSinceTrim >= 1000) {
     writesSinceTrim = 0;
-    fs.writeFile(DATA_FILE, readings.map((r) => JSON.stringify(r)).join("\n") + "\n", () => {});
+    fs.writeFile(DATA_FILE, readings.map(r => JSON.stringify(r)).join("\n") + "\n", () => {});
   }
+
+  broadcast(reading); // push to all SSE clients instantly
   res.json({ ok: true });
 });
 
-// ---- dashboard reads from here ----
+// ---- Server-Sent Events: real-time push ----
+app.get("/api/stream", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+
+  // send latest reading immediately on connect
+  const last = readings[readings.length - 1];
+  if (last) res.write(`data: ${JSON.stringify(last)}\n\n`);
+
+  // keepalive ping every 20s so Render doesn't close the connection
+  const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 20000);
+
+  sseClients.add(res);
+  req.on("close", () => { sseClients.delete(res); clearInterval(ping); });
+});
+
+// ---- REST fallbacks ----
 app.get("/api/latest", (req, res) => {
-  const last = readings[readings.length - 1] || null;
-  res.json({ reading: last, serverTime: Date.now() });
+  res.json({ reading: readings[readings.length - 1] || null, serverTime: Date.now() });
 });
 
 app.get("/api/readings", (req, res) => {
@@ -77,7 +96,7 @@ app.get("/api/readings", (req, res) => {
 
 app.get("/api/health", (req, res) => res.json({ ok: true, count: readings.length }));
 
-// ---- serve the built React app if it exists ----
+// ---- serve built React app ----
 const DIST = path.join(__dirname, "..", "client", "dist");
 if (fs.existsSync(DIST)) {
   app.use(express.static(DIST));
@@ -86,7 +105,6 @@ if (fs.existsSync(DIST)) {
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`FloraSense server on http://0.0.0.0:${PORT}`);
-  if (API_KEY === "change-me-soil-key") {
-    console.log("Warning: using the default API key. Set API_KEY before exposing this online.");
-  }
+  if (API_KEY === "change-me-soil-key")
+    console.log("Warning: using default API key.");
 });

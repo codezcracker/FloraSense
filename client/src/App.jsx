@@ -4,25 +4,17 @@ import {
   CartesianGrid, ResponsiveContainer,
 } from "recharts";
 
-const POLL_MS = 2000;
-const OFFLINE_MS = 30000;
-
+const MAX_HISTORY = 1000;
+const ZONES = ["All Plants", "Tomatoes", "Herbs", "Succulents", "Seedlings", "Orchids"];
 const METRICS = [
-  { key: "temp",     label: "Temperature", unit: "°C",    digits: 1, color: "#5b9bd5" },
+  { key: "temp",     label: "Temp",        unit: "°C",    digits: 1, color: "#5b9bd5" },
   { key: "ec",       label: "EC",          unit: "µS/cm", digits: 0, color: "#e09244" },
   { key: "ph",       label: "pH",          unit: "",      digits: 1, color: "#e8c44a" },
-  { key: "n",        label: "Nitrogen",    unit: "mg/kg", digits: 0, color: "#5cbc7a" },
-  { key: "p",        label: "Phosphorus",  unit: "mg/kg", digits: 0, color: "#a78bfa" },
-  { key: "k",        label: "Potassium",   unit: "mg/kg", digits: 0, color: "#fb923c" },
+  { key: "n",        label: "N",           unit: "mg/kg", digits: 0, color: "#5cbc7a" },
+  { key: "p",        label: "P",           unit: "mg/kg", digits: 0, color: "#a78bfa" },
+  { key: "k",        label: "K",           unit: "mg/kg", digits: 0, color: "#fb923c" },
   { key: "salinity", label: "Salinity",    unit: "mg/L",  digits: 0, color: "#38bdf8" },
   { key: "tds",      label: "TDS",         unit: "mg/L",  digits: 0, color: "#f472b6" },
-];
-
-const ZONES = ["All Plants", "Tomatoes", "Herbs", "Succulents", "Seedlings", "Orchids"];
-const RANGES = [
-  { label: "50",   limit: 50 },
-  { label: "200",  limit: 200 },
-  { label: "1000", limit: 1000 },
 ];
 
 function ago(ms) {
@@ -34,336 +26,349 @@ function ago(ms) {
 function fmt(ms) {
   return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
-function health(latest) {
-  if (!latest) return { label: "No data", color: "var(--muted)" };
-  if (latest.ec === 0) return { label: "Dry / Check", color: "var(--accent-amber)" };
-  if (latest.ph >= 5.5 && latest.ph <= 7.0 && latest.temp >= 18 && latest.temp <= 30)
-    return { label: "Healthy", color: "var(--accent-green)" };
-  return { label: "Needs attention", color: "var(--accent-amber)" };
+function health(r) {
+  if (!r) return { label: "No data", color: "var(--muted)" };
+  if (r.ec === 0) return { label: "Dry / Check probes", color: "var(--amber)" };
+  if (r.ph >= 5.5 && r.ph <= 7.0 && r.temp >= 15 && r.temp <= 32)
+    return { label: "Healthy ✓", color: "var(--green)" };
+  return { label: "Needs attention", color: "var(--amber)" };
 }
 
 export default function App() {
-  const [history, setHistory]   = useState([]);
-  const [serverTime, setST]     = useState(Date.now());
-  const [error, setError]       = useState(null);
-  const [metric, setMetric]     = useState("ec");
-  const [limit, setLimit]       = useState(200);
-  const [zone, setZone]         = useState("Tomatoes");
+  const [history, setHistory] = useState([]);
+  const [latest,  setLatest]  = useState(null);
+  const [online,  setOnline]  = useState(false);
+  const [zone,    setZone]    = useState("Tomatoes");
+  const [metric,  setMetric]  = useState("ec");
+  const [limit,   setLimit]   = useState(200);
+  const [now,     setNow]     = useState(Date.now());
+  const esRef = useRef(null);
 
+  // tick clock every second so "ago" updates live
   useEffect(() => {
-    let stop = false;
-    async function load() {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // SSE: real-time push from server the moment ESP32 posts
+  useEffect(() => {
+    // load history first
+    fetch(`/api/readings?limit=${MAX_HISTORY}`)
+      .then(r => r.json())
+      .then(d => { setHistory(d.readings || []); })
+      .catch(() => {});
+
+    const es = new EventSource("/api/stream");
+    esRef.current = es;
+
+    es.onopen = () => setOnline(true);
+    es.onerror = () => setOnline(false);
+
+    es.onmessage = (e) => {
       try {
-        const r = await fetch(`/api/readings?limit=${limit}`);
-        if (!r.ok) throw new Error(`${r.status}`);
-        const d = await r.json();
-        if (stop) return;
-        setHistory(d.readings);
-        setST(d.serverTime);
-        setError(null);
-      } catch (e) {
-        if (!stop) setError(e.message);
-      }
-    }
-    load();
-    const id = setInterval(load, POLL_MS);
-    return () => { stop = true; clearInterval(id); };
+        const reading = JSON.parse(e.data);
+        setLatest(reading);
+        setOnline(true);
+        setHistory(prev => {
+          const next = [...prev, reading];
+          return next.length > MAX_HISTORY ? next.slice(-MAX_HISTORY) : next;
+        });
+      } catch {}
+    };
+
+    return () => es.close();
+  }, []);
+
+  // reload history when limit changes
+  useEffect(() => {
+    fetch(`/api/readings?limit=${limit}`)
+      .then(r => r.json())
+      .then(d => setHistory(d.readings || []))
+      .catch(() => {});
   }, [limit]);
 
-  const latest  = history[history.length - 1] || null;
-  const age     = latest ? serverTime - latest.time : null;
-  const online  = !error && latest && age < OFFLINE_MS;
-  const dry     = latest && latest.ec === 0;
-  const sel     = METRICS.find(m => m.key === metric);
-  const h       = health(latest);
-  const chartData = history.map(r => ({ time: r.time, value: r[metric] }));
+  const h   = health(latest);
+  const age = latest ? now - latest.time : null;
+  const dry = latest && latest.ec === 0;
 
-  function val(key, digits = 0) {
+  function v(key, digits = 0) {
     if (!latest) return "–";
     if (dry && ["ph","n","p","k","salinity","tds"].includes(key)) return "–";
     return latest[key].toFixed(digits);
   }
 
+  const sel = METRICS.find(m => m.key === metric);
+  const chartData = history.slice(-limit).map(r => ({ time: r.time, value: r[metric] }));
+
   return (
     <>
-      <div className="bg-photo" />
+      <div className="bg" />
+      <div className="shell">
 
-      {/* Sidebar */}
-      <nav className="sidebar">
-        <div className="sidebar-icon">☰</div>
-        <div className="sidebar-sep" />
-        <div className="sidebar-icon">⌂</div>
-        <div className="sidebar-icon active">⊟</div>
-        <div className="sidebar-icon">▶</div>
-        <div className="sidebar-icon">≡</div>
-        <div className="sidebar-icon">···</div>
-        <div className="sidebar-bottom">
-          <div className="sidebar-icon">✉</div>
-          <div className="sidebar-icon">⚙</div>
-        </div>
-      </nav>
-
-      <div className="main">
-        {/* Topbar */}
-        <div className="topbar">
-          <div className="topbar-brand">
-            <div className="brand-icon">🌿</div>
-            <span className="brand-title">FloraSense</span>
-            {latest && <span className="brand-sub">Device {latest.device} · {ago(age)}</span>}
+        {/* Sidebar */}
+        <nav className="sidebar">
+          <div className="si">☰</div>
+          <div className="sep" />
+          <div className="si">⌂</div>
+          <div className="si active">⊟</div>
+          <div className="si">▸</div>
+          <div className="si">≡</div>
+          <div className="si">···</div>
+          <div className="si-bottom">
+            <div className="si">✉</div>
+            <div className="si">⚙</div>
           </div>
-          <div className="topbar-actions">
-            <div className={`online-badge${online ? " on" : ""}`}>
-              <div className="online-dot" />
-              {error ? "Unreachable" : online ? "Online" : "Offline"}
-            </div>
-          </div>
-        </div>
+        </nav>
 
-        {/* Zone tabs */}
-        <div className="room-tabs">
-          {ZONES.map(z => (
-            <div key={z} className={`tab${zone === z ? " active" : ""}`} onClick={() => setZone(z)}>
-              {z}
-            </div>
-          ))}
-        </div>
+        {/* Main scrollable area */}
+        <div className="main">
 
-        <div className="content">
-          {/* Stat row 1 */}
-          <div className="stat-row">
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: "var(--accent-blue)" }}>💧</div>
-              <div>
-                <div className="stat-label">Soil EC</div>
-                <div className="stat-value">{val("ec")} <span style={{fontSize:11,color:"var(--muted)"}}>µS/cm</span></div>
-              </div>
+          {/* Topbar */}
+          <div className="topbar">
+            <div className="brand">
+              <div className="brand-icon">🌿</div>
+              <span className="brand-name">FloraSense</span>
+              {latest && <span className="brand-sub">· {ago(age)}</span>}
             </div>
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: "var(--accent-amber)" }}>🌡</div>
-              <div>
-                <div className="stat-label">Temperature</div>
-                <div className="stat-value">{val("temp",1)}°C</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: "var(--accent-yellow)" }}>⚗</div>
-              <div>
-                <div className="stat-label">pH Level</div>
-                <div className="stat-value">{val("ph",1)}</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: h.color }}>🌱</div>
-              <div>
-                <div className="stat-label">Plant Health</div>
-                <div className="stat-value" style={{ color: h.color }}>{h.label}</div>
+            <div className="topbar-right">
+              <div className={`badge${online ? " on" : ""}`}>
+                <div className="bdot" />
+                {online ? "Live" : "Offline"}
               </div>
             </div>
           </div>
 
-          {/* Stat row 2 */}
-          <div className="stat-row">
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: "var(--accent-blue)" }}>🌊</div>
-              <div>
-                <div className="stat-label">TDS</div>
-                <div className="stat-value">{val("tds")} <span style={{fontSize:11,color:"var(--muted)"}}>mg/L</span></div>
+          {/* Zone tabs */}
+          <div className="tabs">
+            {ZONES.map(z => (
+              <div key={z} className={`tab${zone === z ? " active" : ""}`} onClick={() => setZone(z)}>
+                {z}
               </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: "var(--accent-green)" }}>🌿</div>
-              <div>
-                <div className="stat-label">Salinity</div>
-                <div className="stat-value">{val("salinity")} <span style={{fontSize:11,color:"var(--muted)"}}>mg/L</span></div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon" style={{ color: "var(--accent-amber)" }}>📊</div>
-              <div>
-                <div className="stat-label">Readings</div>
-                <div className="stat-value">{history.length}</div>
-              </div>
-            </div>
+            ))}
           </div>
 
-          {/* Device grid */}
-          <div className="device-grid">
+          <div className="content">
 
-            {/* Grow Environment — tall card */}
-            <div className="device-card card-climate">
-              <div className="card-header">
-                <div className="card-title-group">
-                  <span className="card-icon">🌡</span>
-                  <span className="card-title">Grow Environment</span>
-                </div>
-                <div className={`online-badge${online ? " on" : ""}`} style={{fontSize:11,padding:"3px 8px"}}>
-                  <div className="online-dot" style={{width:6,height:6}} />
-                  {online ? "Live" : "Offline"}
-                </div>
-              </div>
-
-              <div className="env-temps">
+            {/* Stat row 1 */}
+            <div className="stat-row">
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color:"var(--amber)"}}>🌡</div>
                 <div>
-                  <div style={{fontSize:11,color:"var(--muted)",marginBottom:2}}>Temperature</div>
-                  <div className="temp-now">{val("temp",1)}°C</div>
+                  <div className="stat-label">Temperature</div>
+                  <div className="stat-value">{v("temp",1)}°C</div>
                 </div>
-                <div className="temp-divider" />
+              </div>
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color:"var(--blue)"}}>💧</div>
                 <div>
-                  <div className="temp-set-label">pH</div>
-                  <div className="temp-set-val">{val("ph",1)}</div>
+                  <div className="stat-label">Soil EC</div>
+                  <div className="stat-value">{v("ec")} <span style={{fontSize:10,color:"var(--muted)"}}>µS</span></div>
                 </div>
-                <div className="temp-divider" />
+              </div>
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color:"var(--yellow)"}}>⚗</div>
                 <div>
-                  <div className="temp-set-label">EC</div>
-                  <div className="temp-set-val" style={{fontSize:20}}>{val("ec")}</div>
+                  <div className="stat-label">pH</div>
+                  <div className="stat-value">{v("ph",1)}</div>
                 </div>
               </div>
-
-              {/* NPK */}
-              <div className="npk-row">
-                <div className="npk-pill">
-                  <div className="npk-label">NITROGEN</div>
-                  <div className="npk-val" style={{color:"var(--accent-green)"}}>{val("n")}</div>
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color: h.color}}>🌱</div>
+                <div>
+                  <div className="stat-label">Health</div>
+                  <div className="stat-value" style={{color: h.color, fontSize:13}}>{h.label}</div>
                 </div>
-                <div className="npk-pill">
-                  <div className="npk-label">PHOSPHORUS</div>
-                  <div className="npk-val" style={{color:"#a78bfa"}}>{val("p")}</div>
-                </div>
-                <div className="npk-pill">
-                  <div className="npk-label">POTASSIUM</div>
-                  <div className="npk-val" style={{color:"var(--accent-amber)"}}>{val("k")}</div>
-                </div>
-              </div>
-
-              <div className="env-status" style={{marginTop:16}}>
-                <span>🌿</span>
-                <span>Sensor: soil-{latest?.device || "1"} · Modbus RS485</span>
               </div>
             </div>
 
-            {/* EC card */}
-            <div className="device-card">
-              <div className="card-header" style={{marginBottom:8}}>
-                <div />
-                <div style={{width:10,height:10,borderRadius:"50%",background: dry ? "#e09244" : "var(--accent-green)"}} />
-              </div>
-              <div className="device-icon-wrap" style={{color:"var(--accent-blue)"}}>💧</div>
-              <div className="card-title" style={{marginBottom:4}}>Soil EC</div>
-              <div className={`device-status${dry ? " amber" : ""}`}>{val("ec")} µS/cm</div>
-              <div className="device-sub">{dry ? "Probes may be dry" : "Conductivity OK"}</div>
-            </div>
-
-            {/* pH card */}
-            <div className="device-card">
-              <div className="card-header" style={{marginBottom:8}}>
-                <div />
-                <div style={{width:10,height:10,borderRadius:"50%",background:"var(--accent-yellow)"}} />
-              </div>
-              <div className="device-icon-wrap" style={{color:"var(--accent-yellow)"}}>⚗</div>
-              <div className="card-title" style={{marginBottom:4}}>pH Level</div>
-              <div className="device-status" style={{color:"var(--accent-yellow)"}}>{val("ph",1)}</div>
-              <div className="device-sub">
-                {!latest ? "–" : latest.ph < 5.5 ? "Too acidic" : latest.ph > 7.0 ? "Too alkaline" : "Optimal range"}
-              </div>
-            </div>
-
-            {/* TDS card */}
-            <div className="device-card">
-              <div className="card-header">
-                <div className="card-title-group">
-                  <span className="card-icon">🌊</span>
-                  <span className="card-title">TDS</span>
+            {/* Stat row 2 */}
+            <div className="stat-row">
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color:"var(--blue)"}}>🌊</div>
+                <div>
+                  <div className="stat-label">TDS</div>
+                  <div className="stat-value">{v("tds")} <span style={{fontSize:10,color:"var(--muted)"}}>mg/L</span></div>
                 </div>
               </div>
-              <div className="device-status">{val("tds")} mg/L</div>
-              <div className="device-sub">Total dissolved solids</div>
-            </div>
-
-            {/* Salinity card */}
-            <div className="device-card">
-              <div className="card-header">
-                <div className="card-title-group">
-                  <span className="card-icon" style={{color:"var(--accent-green)"}}>🌿</span>
-                  <span className="card-title">Salinity</span>
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color:"var(--green)"}}>🧂</div>
+                <div>
+                  <div className="stat-label">Salinity</div>
+                  <div className="stat-value">{v("salinity")} <span style={{fontSize:10,color:"var(--muted)"}}>mg/L</span></div>
                 </div>
               </div>
-              <div className="device-status green">{val("salinity")} mg/L</div>
-              <div className="device-sub">Soil salt content</div>
-            </div>
-
-            {/* Device info card */}
-            <div className="device-card">
-              <div className="card-header">
-                <div className="card-title-group">
-                  <span className="card-icon">📡</span>
-                  <span className="card-title">ESP32 Sensor</span>
+              <div className="stat-card glass">
+                <div className="stat-icon" style={{color:"var(--amber)"}}>📡</div>
+                <div>
+                  <div className="stat-label">Readings</div>
+                  <div className="stat-value">{history.length}</div>
                 </div>
-                <div className={`online-badge${online ? " on" : ""}`} style={{fontSize:11,padding:"3px 8px"}}>
-                  <div className="online-dot" style={{width:6,height:6}} />
-                  {online ? "Live" : "–"}
-                </div>
-              </div>
-              <div className="device-status" style={{color: online ? "var(--accent-green)" : "var(--muted)"}}>
-                {online ? "Connected" : "Waiting…"}
-              </div>
-              <div className="device-sub">
-                {latest ? `Last: ${ago(age)}` : "No data yet"}
-              </div>
-              <div className="water-controls" style={{marginTop:12}}>
-                <button className="water-btn" title="Refresh" onClick={() => window.location.reload()}>↻</button>
               </div>
             </div>
 
-          </div>
+            {/* Device grid */}
+            <div className="grid">
 
-          {/* Chart card */}
-          <div className="chart-card">
-            <div className="chart-head">
-              <div>
-                <div className="chart-title">Sensor History</div>
-                <div className="metric-tabs" style={{marginTop:8}}>
-                  {METRICS.map(m => (
-                    <button key={m.key} className={`metric-tab${metric === m.key ? " active" : ""}`}
-                      style={metric === m.key ? {background:`${m.color}22`,borderColor:m.color,color:m.color} : {}}
-                      onClick={() => setMetric(m.key)}>
-                      {m.label}
+              {/* Grow Environment — tall */}
+              <div className="card card-tall glass">
+                <div className="card-head">
+                  <div className="card-title-row">
+                    <span className="card-icon">🌿</span>
+                    <span className="card-title">Grow Environment</span>
+                  </div>
+                  <div className={`badge${online ? " on" : ""}`} style={{fontSize:11,padding:"3px 8px"}}>
+                    <div className="bdot" style={{width:5,height:5}} />
+                    {online ? "Live" : "–"}
+                  </div>
+                </div>
+
+                <div className="env-row">
+                  <div className="env-cell">
+                    <div className="env-label">Temp</div>
+                    <div className="env-val" style={{color:"var(--blue)"}}>{v("temp",1)}°</div>
+                  </div>
+                  <div className="env-cell">
+                    <div className="env-label">pH</div>
+                    <div className="env-val" style={{color:"var(--yellow)"}}>{v("ph",1)}</div>
+                  </div>
+                  <div className="env-cell">
+                    <div className="env-label">EC</div>
+                    <div className="env-val" style={{color:"var(--amber)",fontSize:18}}>{v("ec")}</div>
+                  </div>
+                </div>
+
+                <div className="npk">
+                  <div className="npk-pill">
+                    <div className="npk-label">Nitrogen</div>
+                    <div className="npk-val" style={{color:"var(--green)"}}>{v("n")}</div>
+                  </div>
+                  <div className="npk-pill">
+                    <div className="npk-label">Phosphorus</div>
+                    <div className="npk-val" style={{color:"#a78bfa"}}>{v("p")}</div>
+                  </div>
+                  <div className="npk-pill">
+                    <div className="npk-label">Potassium</div>
+                    <div className="npk-val" style={{color:"var(--amber)"}}>{v("k")}</div>
+                  </div>
+                </div>
+
+                <div style={{marginTop:16,fontSize:11,color:"var(--muted)"}}>
+                  🔌 ESP32 · Modbus RS485 · {latest ? fmt(latest.time) : "waiting…"}
+                </div>
+              </div>
+
+              {/* EC */}
+              <div className="card glass">
+                <div className="card-head" style={{marginBottom:8}}><div/><div style={{width:8,height:8,borderRadius:"50%",background: dry?"var(--amber)":"var(--green)"}}/></div>
+                <span className="dev-icon" style={{color:"var(--blue)"}}>💧</span>
+                <div className="card-title" style={{marginBottom:4}}>Soil EC</div>
+                <div className="dev-status" style={{color: dry?"var(--amber)":"var(--blue)"}}>{v("ec")} µS/cm</div>
+                <div className="dev-sub">{dry ? "Probes may be dry" : "Conductivity"}</div>
+              </div>
+
+              {/* pH */}
+              <div className="card glass">
+                <div className="card-head" style={{marginBottom:8}}><div/><div style={{width:8,height:8,borderRadius:"50%",background:"var(--yellow)"}}/></div>
+                <span className="dev-icon" style={{color:"var(--yellow)"}}>⚗</span>
+                <div className="card-title" style={{marginBottom:4}}>pH Level</div>
+                <div className="dev-status" style={{color:"var(--yellow)"}}>{v("ph",1)}</div>
+                <div className="dev-sub">
+                  {!latest ? "–" : latest.ph < 5.5 ? "Too acidic" : latest.ph > 7.0 ? "Too alkaline" : "Optimal 5.5–7.0"}
+                </div>
+              </div>
+
+              {/* TDS */}
+              <div className="card glass">
+                <div className="card-head">
+                  <div className="card-title-row">
+                    <span className="card-icon">🌊</span>
+                    <span className="card-title">TDS</span>
+                  </div>
+                </div>
+                <div className="dev-status" style={{color:"var(--blue)"}}>{v("tds")} mg/L</div>
+                <div className="dev-sub">Total dissolved solids</div>
+              </div>
+
+              {/* Salinity */}
+              <div className="card glass">
+                <div className="card-head">
+                  <div className="card-title-row">
+                    <span className="card-icon" style={{color:"var(--green)"}}>🧂</span>
+                    <span className="card-title">Salinity</span>
+                  </div>
+                </div>
+                <div className="dev-status" style={{color:"var(--green)"}}>{v("salinity")} mg/L</div>
+                <div className="dev-sub">Soil salt content</div>
+              </div>
+
+              {/* Device */}
+              <div className="card glass">
+                <div className="card-head">
+                  <div className="card-title-row">
+                    <span className="card-icon">📡</span>
+                    <span className="card-title">ESP32 Sensor</span>
+                  </div>
+                  <div className={`badge${online?" on":""}`} style={{fontSize:10,padding:"2px 7px"}}>
+                    <div className="bdot" style={{width:5,height:5}}/>{online?"Live":"–"}
+                  </div>
+                </div>
+                <div className="dev-status" style={{color: online?"var(--green)":"var(--muted)"}}>
+                  {online ? "Connected" : "Waiting…"}
+                </div>
+                <div className="dev-sub">{latest ? `Updated ${ago(age)}` : "No data yet"}</div>
+              </div>
+
+            </div>
+
+            {/* Chart */}
+            <div className="chart-card glass">
+              <div className="chart-head">
+                <div>
+                  <div className="chart-title">Sensor History — {sel.label}{sel.unit ? ` (${sel.unit})` : ""}</div>
+                  <div className="metric-tabs">
+                    {METRICS.map(m => (
+                      <button key={m.key}
+                        className={`mtab${metric===m.key?" active":""}`}
+                        style={metric===m.key ? {background:`${m.color}22`,borderColor:m.color,color:m.color} : {}}
+                        onClick={() => setMetric(m.key)}>
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="range-tabs">
+                  {[50,200,500].map(n => (
+                    <button key={n} className={`rtab${limit===n?" active":""}`} onClick={() => setLimit(n)}>
+                      {n}
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="range-tabs">
-                {RANGES.map(r => (
-                  <button key={r.limit} className={`range-tab${limit === r.limit ? " active" : ""}`}
-                    onClick={() => setLimit(r.limit)}>
-                    Last {r.label}
-                  </button>
-                ))}
+              <div className="chart-wrap">
+                {chartData.length === 0 ? (
+                  <div style={{textAlign:"center",paddingTop:70,color:"var(--muted)",fontSize:13}}>
+                    Waiting for first reading from ESP32…
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{top:4,right:12,bottom:0,left:0}}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                      <XAxis dataKey="time" tickFormatter={fmt} minTickGap={70}
+                        stroke="rgba(255,255,255,0.15)" tick={{fontSize:10,fill:"var(--muted)"}} />
+                      <YAxis stroke="rgba(255,255,255,0.15)"
+                        tick={{fontSize:10,fill:"var(--muted)"}} width={44} domain={["auto","auto"]} />
+                      <Tooltip labelFormatter={fmt}
+                        formatter={val => [`${Number(val).toFixed(sel.digits)} ${sel.unit}`, sel.label]}
+                        contentStyle={{background:"rgba(10,20,10,0.95)",border:"1px solid rgba(255,255,255,0.12)",borderRadius:10,color:"#f0ede8",fontSize:12}} />
+                      <Line type="monotone" dataKey="value" stroke={sel.color}
+                        strokeWidth={2} dot={false} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
-            <div className="chart-area">
-              {chartData.length === 0 ? (
-                <div style={{textAlign:"center",paddingTop:80,color:"var(--muted)"}}>
-                  {error ? `Server error: ${error}` : "Waiting for first reading from ESP32…"}
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData} margin={{top:8,right:16,bottom:0,left:0}}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                    <XAxis dataKey="time" tickFormatter={fmt} minTickGap={60}
-                      stroke="rgba(255,255,255,0.2)" tick={{fontSize:11,fill:"var(--muted)"}} />
-                    <YAxis stroke="rgba(255,255,255,0.2)" tick={{fontSize:11,fill:"var(--muted)"}}
-                      width={48} domain={["auto","auto"]} />
-                    <Tooltip labelFormatter={fmt}
-                      formatter={v => [`${v.toFixed(sel.digits)} ${sel.unit}`, sel.label]}
-                      contentStyle={{background:"rgba(20,25,20,0.95)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:10,color:"#f0ede8"}} />
-                    <Line type="monotone" dataKey="value" stroke={sel.color}
-                      strokeWidth={2} dot={false} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
 
+          </div>
         </div>
       </div>
     </>
