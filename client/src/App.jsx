@@ -41,9 +41,10 @@ export default function App() {
   const [metric,  setMetric]  = useState("ec");
   const [limit,   setLimit]   = useState(200);
   const [now,     setNow]     = useState(Date.now());
-  const [arMode,   setArMode]   = useState(false);
-  const [arPlaced, setArPlaced] = useState(false); // has user tapped to place
-  const [arError,  setArError]  = useState("");
+  const [arMode,    setArMode]    = useState(false);
+  const [arPlaced,  setArPlaced]  = useState(false);
+  const [arInitPos, setArInitPos] = useState({ left: 0, top: 0 });
+  const [arError,   setArError]   = useState("");
   const esRef       = useRef(null);
   const videoRef    = useRef(null);
   const streamRef   = useRef(null);
@@ -146,11 +147,23 @@ export default function App() {
 
   // Tap on camera to place/re-place anchor
   const onArTap = useCallback((e) => {
-    if (e.target.closest(".ar-panel")) return; // ignore taps on the panel itself
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    if (e.target.closest(".ar-panel") || e.target.closest(".ar-exit-btn")) return;
+
+    // touchend → changedTouches (touches[] is empty on end); click → clientX directly
+    const t = e.changedTouches?.[0];
+    const clientX = t ? t.clientX : e.clientX;
+    const clientY = t ? t.clientY : e.clientY;
+    if (!clientX && !clientY) return; // safety: ignore malformed events
+
     const { alpha, beta, gamma } = orientRef.current;
     anchorRef.current = { screenX: clientX, screenY: clientY, alpha, beta, gamma };
+
+    // Compute initial panel position centered on tap immediately (before rAF picks it up)
+    const PW = 300, PH = 210;
+    setArInitPos({
+      left: Math.max(0, Math.min(window.innerWidth  - PW, clientX - PW / 2)),
+      top:  Math.max(0, Math.min(window.innerHeight - PH, clientY - PH / 2)),
+    });
     setArPlaced(true);
   }, []);
 
@@ -264,8 +277,7 @@ export default function App() {
           {arMode && (
             <div
               className="ar-overlay"
-              onClick={onArTap}
-              onTouchEnd={onArTap}
+              onPointerUp={onArTap}
             >
               <video ref={videoRef} className="ar-video" autoPlay playsInline muted />
 
@@ -283,12 +295,12 @@ export default function App() {
                 <div className="ar-rehint">Tap anywhere to re-place</div>
               )}
 
-              {/* World-anchored data panel — position driven by rAF loop */}
+              {/* World-anchored data panel — initial pos from tap, then driven by rAF loop */}
               {arPlaced && (
                 <div
                   ref={panelRef}
                   className="ar-panel glass"
-                  style={{ position: "absolute", width: 300, left: -9999, top: -9999 }}
+                  style={{ position: "absolute", width: 300, left: arInitPos.left, top: arInitPos.top }}
                 >
                   <div className="ar-panel-head">
                     <span style={{ fontWeight: 700, fontSize: 13, userSelect: "none" }}>🌿 FloraSense</span>
@@ -296,7 +308,7 @@ export default function App() {
                       <div className="bdot" style={{ width: 5, height: 5 }} />
                       {online ? "Live" : latest ? "Off" : "–"}
                     </div>
-                    <button className="ar-close" onClick={(e) => { e.stopPropagation(); closeAR(); }}>✕</button>
+                    <button className="ar-close" onPointerUp={(e) => { e.stopPropagation(); closeAR(); }}>✕</button>
                   </div>
 
                   <div className="ar-grid">
@@ -344,7 +356,7 @@ export default function App() {
               {!arPlaced && (
                 <button
                   className="ar-exit-btn"
-                  onClick={(e) => { e.stopPropagation(); closeAR(); }}
+                  onPointerUp={(e) => { e.stopPropagation(); closeAR(); }}
                 >✕ Exit AR</button>
               )}
             </div>
