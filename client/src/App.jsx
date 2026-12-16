@@ -4,7 +4,7 @@ import {
   CartesianGrid, ResponsiveContainer,
 } from "recharts";
 
-const POLL_MS = 5000;
+const POLL_MS = 2000;
 const OFFLINE_MS = 30000;
 
 const METRICS = [

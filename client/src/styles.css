@@ -1,9 +1,10 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --card: rgba(38,35,30,0.88);
-  --card-hover: rgba(48,45,38,0.95);
-  --border: rgba(255,255,255,0.07);
+  --card: rgba(255,255,255,0.06);
+  --card-hover: rgba(255,255,255,0.11);
+  --border: rgba(255,255,255,0.13);
+  --border-shine: rgba(255,255,255,0.22);
   --text: #f0ede8;
   --muted: rgba(240,237,232,0.5);
   --accent-blue: #5b9bd5;
@@ -35,9 +36,10 @@ body {
 .sidebar {
   position: fixed; left: 0; top: 0; bottom: 0;
   width: var(--sidebar-w);
-  background: rgba(6,10,6,0.85);
-  backdrop-filter: blur(20px);
-  border-right: 1px solid var(--border);
+  background: rgba(255,255,255,0.04);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  border-right: 1px solid var(--border-shine);
   display: flex; flex-direction: column;
   align-items: center;
   padding: 20px 0;
@@ -123,15 +125,21 @@ body {
 .stat-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .stat-card {
   background: var(--card);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-top: 1px solid var(--border-shine);
+  border-radius: 18px;
   padding: 14px 18px;
   display: flex; align-items: center; gap: 12px;
   flex: 1; min-width: 150px;
-  transition: background .2s;
+  transition: background .2s, box-shadow .2s;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.1);
 }
-.stat-card:hover { background: var(--card-hover); }
+.stat-card:hover {
+  background: var(--card-hover);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.15);
+}
 .stat-icon { font-size: 22px; flex-shrink: 0; }
 .stat-label { font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0.3px; }
 .stat-value { font-size: 16px; font-weight: 600; margin-top: 1px; }
@@ -145,14 +153,21 @@ body {
 }
 .device-card {
   background: var(--card);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-top: 1px solid var(--border-shine);
+  border-radius: 24px;
   padding: 20px;
-  transition: background .2s;
+  transition: background .2s, box-shadow .2s, transform .2s;
   position: relative;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.12);
 }
-.device-card:hover { background: var(--card-hover); }
+.device-card:hover {
+  background: var(--card-hover);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.18);
+  transform: translateY(-1px);
+}
 .card-climate { grid-row: span 2; }
 
 .card-header {
@@ -214,11 +229,14 @@ body {
 /* Chart card */
 .chart-card {
   background: var(--card);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-top: 1px solid var(--border-shine);
+  border-radius: 24px;
   padding: 20px;
   margin-top: 10px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.1);
 }
 .chart-head {
   display: flex; justify-content: space-between;
