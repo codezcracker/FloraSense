@@ -1,12 +1,15 @@
 import { useEffect, useState, useRef, lazy, Suspense } from "react";
 import {
-  LineChart, Line, XAxis, YAxis, Tooltip,
-  CartesianGrid, ResponsiveContainer,
+  AreaChart, Area, XAxis, YAxis, Tooltip,
+  CartesianGrid, ResponsiveContainer, ReferenceArea, ReferenceDot,
 } from "recharts";
 
 const ARView = lazy(() => import("./ARView.jsx"));
 
-const MAX_HISTORY    = 1000;
+const MAX_HISTORY    = 2000;
+const WINDOWS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600]];
+const GAP_MS = 10000; // a longer silence is drawn as a break in the line
+const OK_RANGE = { ph: [5.5, 7.0], temp: [15, 32] };
 const OFFLINE_AFTER  = 8000; // 8 s — ESP32 sends every 2 s
 
 const METRICS = [
@@ -42,7 +45,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [latest,  setLatest]  = useState(null);
   const [metric,  setMetric]  = useState("ec");
-  const [limit,   setLimit]   = useState(200);
+  const [win,     setWin]     = useState(300);
   const [now,     setNow]     = useState(Date.now());
   const [ready,   setReady]   = useState(false);
   const [arMode,  setArMode]  = useState(false);
@@ -74,18 +77,21 @@ export default function App() {
     return () => es.close();
   }, []);
 
-  // reload history slice when user changes the chart range
+  // initial history
   useEffect(() => {
-    fetch(`/api/readings?limit=${limit}`)
+    fetch(`/api/readings?limit=${MAX_HISTORY}`)
       .then(r => r.json())
       .then(d => {
         const rows = d.readings || [];
-        setHistory(rows);
+        setHistory(prev => {
+          const seen = new Set(rows.map(r => r.time));
+          return [...rows, ...prev.filter(r => !seen.has(r.time))].slice(-MAX_HISTORY);
+        });
         setLatest(prev => prev ?? rows[rows.length - 1] ?? null);
       })
       .catch(() => {})
       .finally(() => setReady(true));
-  }, [limit]);
+  }, []);
 
   const h      = health(latest);
   const age    = latest ? now - latest.time : null;
@@ -99,7 +105,25 @@ export default function App() {
   }
 
   const sel       = METRICS.find(m => m.key === metric);
-  const chartData = history.slice(-limit).map(r => ({ time: r.time, value: r[metric] }));
+  const from = now - win * 1000;
+  const chartData = [];
+  const values = [];
+  history.forEach(r => {
+    if (r.time < from || r[metric] == null) return;
+    const prev = chartData[chartData.length - 1];
+    if (prev && r.time - prev.time > GAP_MS) chartData.push({ time: prev.time + 1, value: null });
+    chartData.push({ time: r.time, value: r[metric] });
+    values.push(r[metric]);
+  });
+  const stat = values.length ? {
+    min: Math.min(...values),
+    max: Math.max(...values),
+    avg: values.reduce((a, b) => a + b, 0) / values.length,
+    change: values[values.length - 1] - values[0],
+  } : null;
+  const band = OK_RANGE[metric];
+  const lastPoint = latest && latest[metric] != null ? { x: latest.time, y: latest[metric] } : null
+  const state = online ? "on" : latest ? "off" : "wait";
 
   const badgeClass = online ? " on" : latest ? " off" : "";
 
@@ -169,6 +193,27 @@ export default function App() {
           )}
 
           <div className="content">
+
+            {/* ESP32 status — most important thing on the page */}
+            <div className={`hero glass ${state}`}>
+              <div className="hero-icon"><span className="hero-ping" />📡</div>
+              <div className="hero-main">
+                <div className="hero-label">ESP32 Sensor</div>
+                <div className="hero-status">
+                  {online ? "Connected" : latest ? "Disconnected" : ready ? "Waiting for device…" : "Connecting to server…"}
+                </div>
+                <div className="hero-sub">
+                  {!latest ? "No data received yet"
+                    : online ? `Receiving live data · last reading ${ago(age)}`
+                    : `No data for ${ago(age).replace(" ago", "")} · check power and WiFi`}
+                </div>
+              </div>
+              <div className="hero-facts">
+                <div><span>Device</span><b>{latest?.device ?? "–"}</b></div>
+                <div><span>Last reading</span><b>{latest ? fmt(latest.time) : "–"}</b></div>
+                <div><span>Readings</span><b>{history.length}</b></div>
+              </div>
+            </div>
 
             {/* Stat row 1 */}
             <div className="stat-row">
@@ -335,23 +380,6 @@ export default function App() {
                 <div className="dev-sub">Soil salt content</div>
               </div>
 
-              {/* Device status */}
-              <div className="card glass">
-                <div className="card-head">
-                  <div className="card-title-row">
-                    <span className="card-icon">📡</span>
-                    <span className="card-title">ESP32 Sensor</span>
-                  </div>
-                  <div className={`badge${badgeClass}`} style={{ fontSize: 10, padding: "2px 7px" }}>
-                    <div className="bdot" style={{ width: 5, height: 5 }} />
-                    {online ? "Live" : latest ? "Off" : "–"}
-                  </div>
-                </div>
-                <div className="dev-status" style={{ color: online ? "var(--green)" : latest ? "#e05555" : "var(--muted)" }}>
-                  {online ? "Connected" : latest ? "Disconnected" : "Waiting…"}
-                </div>
-                <div className="dev-sub">{latest ? `Last seen ${ago(age)}` : "No data yet"}</div>
-              </div>
 
             </div>
 
@@ -360,7 +388,8 @@ export default function App() {
               <div className="chart-head">
                 <div>
                   <div className="chart-title">
-                    Sensor History — {sel.label}{sel.unit ? ` (${sel.unit})` : ""}
+                    {sel.label}{sel.unit ? ` (${sel.unit})` : ""}
+                    {online && <span className="live-tag"><i />LIVE</span>}
                   </div>
                   <div className="metric-tabs">
                     {METRICS.map(m => (
@@ -376,34 +405,69 @@ export default function App() {
                   </div>
                 </div>
                 <div className="range-tabs">
-                  {[50, 200, 500].map(n => (
-                    <button key={n} className={`rtab${limit === n ? " active" : ""}`} onClick={() => setLimit(n)}>
-                      {n}
+                  {WINDOWS.map(([label, sec]) => (
+                    <button key={sec} className={`rtab${win === sec ? " active" : ""}`} onClick={() => setWin(sec)}>
+                      {label}
                     </button>
                   ))}
                 </div>
               </div>
+
+              <div className="chart-stats">
+                {[
+                  ["Now", latest?.[metric]],
+                  ["Min", stat?.min],
+                  ["Average", stat?.avg],
+                  ["Max", stat?.max],
+                  ["Change", stat?.change],
+                ].map(([label, val]) => (
+                  <div key={label} className="chart-stat">
+                    <span>{label}</span>
+                    <b style={label === "Now" ? { color: sel.color } : {}}>
+                      {val == null ? "–" : `${label === "Change" && val > 0 ? "+" : ""}${val.toFixed(sel.digits)}`}
+                    </b>
+                  </div>
+                ))}
+              </div>
+
               <div className="chart-wrap">
                 {chartData.length === 0 ? (
-                  <div style={{ textAlign: "center", paddingTop: 70, color: "var(--muted)", fontSize: 13 }}>
-                    Waiting for first reading from ESP32…
+                  <div style={{ textAlign: "center", paddingTop: 110, color: "var(--muted)", fontSize: 13 }}>
+                    {latest ? "No readings in this time range" : "Waiting for first reading from ESP32…"}
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis dataKey="time" tickFormatter={fmt} minTickGap={70}
+                    <AreaChart data={chartData} margin={{ top: 8, right: 14, bottom: 0, left: 0 }}>
+                      <defs>
+                        <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={sel.color} stopOpacity={0.4} />
+                          <stop offset="100%" stopColor={sel.color} stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                      <XAxis dataKey="time" type="number" scale="time" domain={[from, now]} allowDataOverflow
+                        tickCount={6} tickFormatter={fmt}
                         stroke="rgba(255,255,255,0.15)" tick={{ fontSize: 10, fill: "var(--muted)" }} />
-                      <YAxis stroke="rgba(255,255,255,0.15)"
-                        tick={{ fontSize: 10, fill: "var(--muted)" }} width={44} domain={["auto", "auto"]} />
+                      <YAxis stroke="rgba(255,255,255,0.15)" tick={{ fontSize: 10, fill: "var(--muted)" }}
+                        width={44} domain={["auto", "auto"]} tickFormatter={v => Number(v).toFixed(sel.digits)} />
+                      {band && (
+                        <ReferenceArea y1={band[0]} y2={band[1]} fill="#5cbc7a" fillOpacity={0.08}
+                          stroke="#5cbc7a" strokeOpacity={0.25} strokeDasharray="4 4" ifOverflow="visible"
+                          label={{ value: "ideal range", position: "insideTopRight", fill: "#5cbc7a", fontSize: 10 }} />
+                      )}
                       <Tooltip
                         labelFormatter={fmt}
                         formatter={val => [`${Number(val).toFixed(sel.digits)} ${sel.unit}`, sel.label]}
-                        contentStyle={{ background: "rgba(10,20,10,0.95)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, color: "#f0ede8", fontSize: 12 }}
+                        contentStyle={{ background: "rgba(20,15,8,0.95)", border: "1px solid rgba(255,220,160,0.2)", borderRadius: 10, color: "#f0ede8", fontSize: 12 }}
                       />
-                      <Line type="monotone" dataKey="value" stroke={sel.color}
-                        strokeWidth={2} dot={false} isAnimationActive={false} />
-                    </LineChart>
+                      <Area type="monotone" dataKey="value" stroke={sel.color} strokeWidth={2.5}
+                        fill="url(#fill)" dot={false} connectNulls={false} isAnimationActive={false}
+                        activeDot={{ r: 5, strokeWidth: 0, fill: sel.color }} />
+                      {lastPoint && online && (
+                        <ReferenceDot x={lastPoint.x} y={lastPoint.y} r={5} fill={sel.color}
+                          stroke="#fff" strokeWidth={2} ifOverflow="hidden" />
+                      )}
+                    </AreaChart>
                   </ResponsiveContainer>
                 )}
               </div>
