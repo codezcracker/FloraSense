@@ -1,92 +1,72 @@
-// ESP32 DevKit V1 + MAX485 module + RS485 soil sensor (ZTS-3002-TR-ECTHNPKPH-N01)
-// Reads the sensor over Modbus RTU and POSTs JSON to your server over WiFi.
-//
-// Board: "DOIT ESP32 DEVKIT V1"   Serial Monitor: 115200 baud
-//
-// Wiring: module RO -> GPIO16, DI -> GPIO17, DE+RE (joined) -> GPIO4,
-//         VCC -> 3V3, GND -> GND. Sensor yellow -> A, blue -> B,
-//         brown -> VIN (5V), black -> GND.
+// FloraSense: ESP32 + MAX485 + RS485 soil sensor (ZTS-3002-TR-ECTHNPKPH-N01).
+// Reads the sensor over Modbus RTU and POSTs JSON to the server over WiFi.
+// Board: "DOIT ESP32 DEVKIT V1", Serial Monitor 115200. Settings are in config.h.
+// Wiring: sensor yellow -> A, blue -> B, brown -> 5V, black -> GND;
+//         module VCC -> 3V3, GND -> GND.
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include "config.h"
 
-// ======== EDIT THESE ========
-const char* WIFI_SSID  = "Qureshi";
-const char* WIFI_PASS  = "65327050";
-const char* SERVER_URL = "https://florasense-1s7u.onrender.com/api/readings";
-const char* API_KEY    = "IFJLaFxHsSmcrzjTcBOZZyKZertw8aGfwWxsPE2nIsI=";
-const char* DEVICE_ID  = "soil-1";
-// ============================
-
-#define RXD2   16   // module RO
-#define TXD2   17   // module DI
-#define DE_RE  4    // module DE + RE joined
-
-const uint8_t  SLAVE_ID  = 0x01;
-const long     BAUD      = 4800;
-const uint16_t REG_COUNT = 9;                  // registers 0..8
-const int      REPLY_LEN = 5 + REG_COUNT * 2;  // 23 bytes
-
-const unsigned long READ_EVERY_MS = 2000;      // read the sensor
-const unsigned long SEND_EVERY_MS = 10000;     // send to the server
+constexpr int REG_COUNT = 9;                   // registers 0..8
+constexpr int REPLY_LEN = 5 + REG_COUNT * 2;   // id, func, size, data, crc(2)
 
 struct Reading {
-  float temp;        // deg C
-  uint16_t ec;       // uS/cm
-  float ph;
-  uint16_t n, p, k;  // mg/kg
-  uint16_t salinity; // mg/L
-  uint16_t tds;      // mg/L
-  bool valid;
+  float moisture, temp, ph;                    // %, deg C, pH
+  uint16_t ec, n, p, k, salinity, tds;         // uS/cm, mg/kg x3, mg/L x2
 };
 
-Reading latest = {0, 0, 0, 0, 0, 0, 0, 0, false};
+Reading latest;
+bool haveReading = false;                      // true only if the last read succeeded
 
-uint16_t crc16(const uint8_t *b, int n) {
-  uint16_t c = 0xFFFF;
-  for (int i = 0; i < n; i++) {
-    c ^= b[i];
-    for (int j = 0; j < 8; j++)
-      c = (c & 1) ? (c >> 1) ^ 0xA001 : c >> 1;
+uint16_t crc16(const uint8_t *data, int len) {
+  uint16_t crc = 0xFFFF;
+  for (int i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int bit = 0; bit < 8; bit++) crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1;
   }
-  return c;
+  return crc;
 }
 
+// Asks the sensor for its 9 registers. Returns false on timeout or bad CRC.
 bool readSensor(Reading &out) {
-  uint8_t req[8] = {SLAVE_ID, 0x03, 0x00, 0x00,
-                    (uint8_t)(REG_COUNT >> 8), (uint8_t)(REG_COUNT & 0xFF), 0, 0};
-  uint16_t c = crc16(req, 6);
-  req[6] = c & 0xFF;
-  req[7] = c >> 8;
+  uint8_t req[8] = {SENSOR_ID, 0x03, 0x00, 0x00, 0x00, REG_COUNT, 0, 0};
+  uint16_t crc = crc16(req, 6);
+  req[6] = crc & 0xFF;
+  req[7] = crc >> 8;
 
-  while (Serial2.available()) Serial2.read();   // clear old bytes
-
-  digitalWrite(DE_RE, HIGH);                    // transmit
+  while (Serial2.available()) Serial2.read();
+  digitalWrite(PIN_DE_RE, HIGH);               // transmit
   delay(2);
-  Serial2.write(req, 8);
+  Serial2.write(req, sizeof(req));
   Serial2.flush();
   delay(2);
-  digitalWrite(DE_RE, LOW);                     // receive
+  digitalWrite(PIN_DE_RE, LOW);                // receive
 
-  uint8_t r[REPLY_LEN];
+  uint8_t reply[REPLY_LEN];
   Serial2.setTimeout(800);
-  int n = Serial2.readBytes(r, REPLY_LEN);
-  if (n != REPLY_LEN || r[0] != SLAVE_ID || r[1] != 0x03) return false;
+  if (Serial2.readBytes(reply, REPLY_LEN) != REPLY_LEN) return false;
+  if (reply[0] != SENSOR_ID || reply[1] != 0x03) return false;
 
-  uint16_t crc = crc16(r, REPLY_LEN - 2);
-  if (r[REPLY_LEN - 2] != (crc & 0xFF) || r[REPLY_LEN - 1] != (crc >> 8)) return false;
+  crc = crc16(reply, REPLY_LEN - 2);
+  if (reply[REPLY_LEN - 2] != (crc & 0xFF) || reply[REPLY_LEN - 1] != (crc >> 8)) return false;
 
-  auto v = [&](int i) { return (uint16_t)((r[3 + i * 2] << 8) | r[4 + i * 2]); };
-  out.temp     = (int16_t)v(1) / 10.0f;
-  out.ec       = v(2);
-  out.ph       = v(3) / 10.0f;
-  out.n        = v(4);
-  out.p        = v(5);
-  out.k        = v(6);
-  out.salinity = v(7);
-  out.tds      = v(8);
-  out.valid    = true;
+  auto reg = [&](int i) { return (uint16_t)((reply[3 + i * 2] << 8) | reply[4 + i * 2]); };
+  if (PRINT_RAW_REGISTERS) {
+    for (int i = 0; i < REG_COUNT; i++) Serial.printf("reg%d=%u ", i, reg(i));
+    Serial.println();
+  }
+
+  out.moisture = reg(0) / 10.0f;
+  out.temp     = (int16_t)reg(1) / 10.0f;      // signed: can go below 0
+  out.ec       = reg(2);
+  out.ph       = reg(3) / 10.0f;
+  out.n        = reg(4);
+  out.p        = reg(5);
+  out.k        = reg(6);
+  out.salinity = reg(7);
+  out.tds      = reg(8);
   return true;
 }
 
@@ -95,15 +75,12 @@ void connectWiFi() {
   Serial.printf("Connecting to WiFi '%s'", WIFI_SSID);
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
-  unsigned long t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) {
+  for (unsigned long t0 = millis(); WiFi.status() != WL_CONNECTED && millis() - t0 < 15000;) {
     delay(500);
     Serial.print(".");
   }
-  if (WiFi.status() == WL_CONNECTED)
-    Serial.printf("\nConnected. IP: %s\n", WiFi.localIP().toString().c_str());
-  else
-    Serial.println("\nWiFi failed, will retry.");
+  if (WiFi.status() == WL_CONNECTED) Serial.printf("\nConnected, IP %s\n", WiFi.localIP().toString().c_str());
+  else Serial.println("\nWiFi failed, will retry.");
 }
 
 bool sendReading(const Reading &r) {
@@ -111,52 +88,60 @@ bool sendReading(const Reading &r) {
 
   char body[256];
   snprintf(body, sizeof(body),
-           "{\"device\":\"%s\",\"temp\":%.1f,\"ec\":%u,\"ph\":%.1f,"
+           "{\"device\":\"%s\",\"moisture\":%.1f,\"temp\":%.1f,\"ec\":%u,\"ph\":%.1f,"
            "\"n\":%u,\"p\":%u,\"k\":%u,\"salinity\":%u,\"tds\":%u}",
-           DEVICE_ID, r.temp, r.ec, r.ph, r.n, r.p, r.k, r.salinity, r.tds);
+           DEVICE_ID, r.moisture, r.temp, r.ec, r.ph, r.n, r.p, r.k, r.salinity, r.tds);
 
-  HTTPClient http;
-  http.setTimeout(5000);
-  http.begin(SERVER_URL);
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("x-api-key", API_KEY);
-  int code = http.POST((uint8_t*)body, strlen(body));
-  http.end();
+  // One connection is kept open: a new HTTPS handshake on every send costs 1-2 s.
+  static HTTPClient http;
+  static bool open = false;
+  if (!open) {
+    http.setReuse(true);
+    http.setTimeout(5000);
+    http.begin(SERVER_URL);
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("x-api-key", API_KEY);
+    open = true;
+  }
+  int code = http.POST((uint8_t *)body, strlen(body));
+  if (code < 0) { http.end(); open = false; }
 
   Serial.printf("POST -> %d\n", code);
   return code >= 200 && code < 300;
 }
 
+// True once every `period` ms; `last` remembers the previous time.
+bool due(unsigned long &last, unsigned long period) {
+  unsigned long now = millis();
+  if (now - last < period) return false;
+  last = now;
+  return true;
+}
+
 void setup() {
   Serial.begin(115200);
-  Serial2.begin(BAUD, SERIAL_8N1, RXD2, TXD2);
-  pinMode(DE_RE, OUTPUT);
-  digitalWrite(DE_RE, LOW);
-  Serial.println("\nSoil monitor starting");
+  Serial2.begin(SENSOR_BAUD, SERIAL_8N1, PIN_RO, PIN_DI);
+  pinMode(PIN_DE_RE, OUTPUT);
+  digitalWrite(PIN_DE_RE, LOW);
+  Serial.println("\nFloraSense starting");
   connectWiFi();
 }
 
 void loop() {
   static unsigned long lastRead = 0, lastSend = 0;
-  unsigned long now = millis();
 
-  if (now - lastRead >= READ_EVERY_MS) {
-    lastRead = now;
-    Reading r;
-    if (readSensor(r)) {
-      latest = r;
-      Serial.printf("Temp %.1f C | EC %u | pH %.1f | N %u P %u K %u | Sal %u | TDS %u\n",
-                    r.temp, r.ec, r.ph, r.n, r.p, r.k, r.salinity, r.tds);
-    } else {
-      Serial.println("Sensor read failed (no reply / CRC error)");
-    }
+  if (due(lastRead, READ_EVERY_MS)) {
+    haveReading = readSensor(latest);
+    if (haveReading)
+      Serial.printf("Moist %.1f%% | Temp %.1f C | EC %u | pH %.1f | N %u P %u K %u | Sal %u | TDS %u\n",
+                    latest.moisture, latest.temp, latest.ec, latest.ph,
+                    latest.n, latest.p, latest.k, latest.salinity, latest.tds);
+    else
+      Serial.println("Sensor read failed (no reply or CRC error)");
   }
 
-  if (now - lastSend >= SEND_EVERY_MS) {
-    lastSend = now;
+  if (due(lastSend, SEND_EVERY_MS)) {
     connectWiFi();
-    if (latest.valid) {
-      if (!sendReading(latest)) Serial.println("Send failed, will retry next cycle");
-    }
+    if (haveReading && !sendReading(latest)) Serial.println("Send failed, will retry");
   }
 }

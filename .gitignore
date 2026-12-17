@@ -21,3 +21,6 @@ server/data/
 .env
 .env.local
 *.env
+
+# Firmware secrets (WiFi password, API key)
+firmware/config.h
