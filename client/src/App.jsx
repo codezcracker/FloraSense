@@ -7,7 +7,7 @@ import {
 const ARView = lazy(() => import("./ARView.jsx"));
 
 const MAX_HISTORY    = 1000;
-const OFFLINE_AFTER  = 15000; // 15 s — ESP32 sends every 10 s
+const OFFLINE_AFTER  = 8000; // 8 s — ESP32 sends every 2 s
 
 const METRICS = [
   { key: "moisture", label: "Moisture",    unit: "%",     digits: 1, color: "#38bdf8" },
@@ -44,6 +44,7 @@ export default function App() {
   const [metric,  setMetric]  = useState("ec");
   const [limit,   setLimit]   = useState(200);
   const [now,     setNow]     = useState(Date.now());
+  const [ready,   setReady]   = useState(false);
   const [arMode,  setArMode]  = useState(false);
   const esRef       = useRef(null);
 
@@ -55,19 +56,10 @@ export default function App() {
 
   // SSE connection — real-time push from server the moment ESP32 posts
   useEffect(() => {
-    // pre-load history from REST
-    fetch(`/api/readings?limit=${MAX_HISTORY}`)
-      .then(r => r.json())
-      .then(d => {
-        const rows = d.readings || [];
-        setHistory(rows);
-        if (rows.length) setLatest(rows[rows.length - 1]);
-      })
-      .catch(() => {});
-
     const es = new EventSource("/api/stream");
     esRef.current = es;
 
+    es.onopen = () => setReady(true);
     es.onmessage = (e) => {
       try {
         const reading = JSON.parse(e.data);
@@ -86,8 +78,13 @@ export default function App() {
   useEffect(() => {
     fetch(`/api/readings?limit=${limit}`)
       .then(r => r.json())
-      .then(d => setHistory(d.readings || []))
-      .catch(() => {});
+      .then(d => {
+        const rows = d.readings || [];
+        setHistory(rows);
+        setLatest(prev => prev ?? rows[rows.length - 1] ?? null);
+      })
+      .catch(() => {})
+      .finally(() => setReady(true));
   }, [limit]);
 
   const h      = health(latest);
@@ -160,7 +157,7 @@ export default function App() {
               </button>
               <div className={`badge${badgeClass}`}>
                 <div className="bdot" />
-                {online ? "Live" : latest ? "Disconnected" : "Waiting…"}
+                {online ? "Live" : latest ? "Disconnected" : ready ? "Waiting…" : "Connecting…"}
               </div>
             </div>
           </div>

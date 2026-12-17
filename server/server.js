@@ -77,6 +77,9 @@ app.get("/api/stream", (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  req.socket.setNoDelay(true);
+  res.write("retry: 1000\n\n");
   res.flushHeaders();
 
   // send the latest reading immediately on connect
