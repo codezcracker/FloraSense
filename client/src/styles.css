@@ -264,30 +264,34 @@ body {
 /* ── ESP32 status hero ── */
 .hero {
   --state: var(--muted);
-  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  padding: 18px 22px; margin-bottom: 12px; border-radius: 22px;
-  border-left: 4px solid var(--state);
+  display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
+  padding: 22px 28px; margin-bottom: 12px; border-radius: 22px;
 }
-.hero.on   { --state: var(--green); background: linear-gradient(90deg, rgba(92,188,122,0.16), var(--card) 60%); }
-.hero.off  { --state: #e05555;      background: linear-gradient(90deg, rgba(224,85,85,0.2), var(--card) 60%); }
-.hero-icon {
-  position: relative; width: 58px; height: 58px; border-radius: 50%; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center; font-size: 26px;
-  background: rgba(0,0,0,0.3); border: 2px solid var(--state);
+.hero.on  { --state: var(--green); }
+.hero.off { --state: #e05555; }
+.radar { position: relative; width: 112px; height: 112px; flex-shrink: 0; display: grid; place-items: center; }
+.radar i { position: absolute; border-radius: 50%; border: 2px solid var(--state); }
+.radar i:nth-child(1) { inset: 0;    opacity: .18; }
+.radar i:nth-child(2) { inset: 13px; opacity: .35; }
+.radar i:nth-child(3) { inset: 26px; opacity: .6; }
+.hero.off .radar i, .hero.wait .radar i { border-style: dashed; }
+.radar-ping { position: absolute; inset: 26px; border-radius: 50%; border: 2px solid var(--state); animation: radar 2s ease-out infinite; }
+@keyframes radar { from { transform: scale(1); opacity: .9; } to { transform: scale(2.1); opacity: 0; } }
+.radar-core {
+  width: 46px; height: 46px; border-radius: 50%; background: var(--state);
+  display: grid; place-items: center; font-size: 21px; z-index: 1;
 }
-.hero.on .hero-ping {
-  position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--state);
-  animation: ping 1.8s ease-out infinite;
-}
-@keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.7); opacity: 0; } }
-.hero-main { flex: 1; min-width: 200px; }
-.hero-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
-.hero-status { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; color: var(--state); line-height: 1.2; }
-.hero-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.hero-facts { display: flex; gap: 22px; flex-wrap: wrap; }
-.hero-facts div { display: flex; flex-direction: column; gap: 2px; }
-.hero-facts span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-.hero-facts b { font-size: 14px; font-weight: 700; }
+.hero.on .radar-core { box-shadow: 0 0 28px var(--state); }
+.hero-main { flex: 1; min-width: 220px; }
+.hero-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.hero-status { font-size: 34px; font-weight: 800; letter-spacing: -1px; color: var(--state); line-height: 1.15; }
+.hero-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.spark { width: 340px; max-width: 100%; color: var(--state); margin-left: auto; }
+.spark small { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 4px; }
+.spark svg { width: 100%; height: 50px; display: block; overflow: visible; }
+.spark-empty { font-size: 11px; color: var(--muted); margin-top: -34px; text-align: center; }
+@media (max-width: 860px) { .spark { width: 100%; margin-left: 0; } }
+@media (max-width: 540px) { .hero { padding: 16px; gap: 16px; } .hero-status { font-size: 26px; } .radar { width: 84px; height: 84px; } .radar i:nth-child(2) { inset: 10px; } .radar i:nth-child(3), .radar-ping { inset: 20px; } .radar-core { width: 36px; height: 36px; font-size: 17px; } }
 
 /* ── AR button ── */
 .ar-btn {
@@ -341,5 +345,9 @@ body {
   .grid { grid-template-columns: 1fr; }
   .stat-card { min-width: 120px; }
   .topbar, .content { padding-left: 14px; padding-right: 14px; }
+  .topbar { gap: 8px; }
+  .brand-sub { display: none; }
+  .brand-name { font-size: 16px; }
+  .ar-btn, .badge { white-space: nowrap; }
   .env-val { font-size: 18px; }
 }

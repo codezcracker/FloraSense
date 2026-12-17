@@ -9,6 +9,7 @@ const ARView = lazy(() => import("./ARView.jsx"));
 const MAX_HISTORY    = 2000;
 const WINDOWS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600]];
 const GAP_MS = 10000; // a longer silence is drawn as a break in the line
+const SPARK_W = 340, SPARK_H = 50, SPARK_MS = 300000;
 const OK_RANGE = { ph: [5.5, 7.0], temp: [15, 32] };
 const OFFLINE_AFTER  = 8000; // 8 s — ESP32 sends every 2 s
 
@@ -125,6 +126,25 @@ export default function App() {
   const lastPoint = latest && latest[metric] != null ? { x: latest.time, y: latest[metric] } : null
   const state = online ? "on" : latest ? "off" : "wait";
 
+  const recent = history.filter(r => r.time >= now - SPARK_MS && r[metric] != null);
+  // window grows with the data, from 60 s up to 5 min, so a young graph isn't a sliver
+  const sparkSpan = Math.min(SPARK_MS, Math.max(60000, recent.length ? now - recent[0].time : 0));
+  const sparkFrom = now - sparkSpan;
+  const sparkPts = recent.filter(r => r.time >= sparkFrom);
+  let spark = null;
+  if (sparkPts.length > 1) {
+    const vals = sparkPts.map(r => r[metric]);
+    const lo = Math.min(...vals), span = (Math.max(...vals) - lo) || 1;
+    const xy = sparkPts.map(r => [
+      ((r.time - sparkFrom) / sparkSpan) * SPARK_W,
+      SPARK_H - 5 - ((r[metric] - lo) / span) * (SPARK_H - 10),
+    ]);
+    spark = {
+      line: xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
+      startX: xy[0][0], endX: xy[xy.length - 1][0], endY: xy[xy.length - 1][1],
+    };
+  }
+
   const badgeClass = online ? " on" : latest ? " off" : "";
 
   const healthy = h.label.startsWith("Healthy");
@@ -196,22 +216,41 @@ export default function App() {
 
             {/* ESP32 status — most important thing on the page */}
             <div className={`hero glass ${state}`}>
-              <div className="hero-icon"><span className="hero-ping" />📡</div>
+              <div className="radar">
+                <i /><i /><i />
+                {online && <u className="radar-ping" />}
+                <div className="radar-core">📡</div>
+              </div>
               <div className="hero-main">
-                <div className="hero-label">ESP32 Sensor</div>
+                <div className="hero-label">ESP32 Sensor · {latest?.device ?? "soil-1"}</div>
                 <div className="hero-status">
-                  {online ? "Connected" : latest ? "Disconnected" : ready ? "Waiting for device…" : "Connecting to server…"}
+                  {online ? "Online" : latest ? "Offline" : ready ? "Waiting for device…" : "Connecting…"}
                 </div>
                 <div className="hero-sub">
                   {!latest ? "No data received yet"
-                    : online ? `Receiving live data · last reading ${ago(age)}`
-                    : `No data for ${ago(age).replace(" ago", "")} · check power and WiFi`}
+                    : online ? `Live data every 2 seconds · last ${ago(age)}`
+                    : `Lost signal ${ago(age)} · check power and WiFi`}
                 </div>
               </div>
-              <div className="hero-facts">
-                <div><span>Device</span><b>{latest?.device ?? "–"}</b></div>
-                <div><span>Last reading</span><b>{latest ? fmt(latest.time) : "–"}</b></div>
-                <div><span>Readings</span><b>{history.length}</b></div>
+              <div className="spark">
+                <small>{sel.label} · last {sparkSpan >= SPARK_MS ? "5 min" : `${Math.round(sparkSpan / 1000)} s`}</small>
+                <svg viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="sparkfill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stopColor="currentColor" stopOpacity="0.4" />
+                      <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  {spark && (
+                    <>
+                      {online && <path d={`${spark.line} L${spark.endX},${SPARK_H} L${spark.startX},${SPARK_H}Z`} fill="url(#sparkfill)" />}
+                      <path d={spark.line} fill="none" stroke="currentColor" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+                      {!online && <line x1={spark.endX} y1={spark.endY} x2={SPARK_W} y2={spark.endY}
+                        stroke="currentColor" strokeWidth="2" strokeDasharray="4 5" opacity="0.6" vectorEffect="non-scaling-stroke" />}
+                    </>
+                  )}
+                </svg>
+                {!spark && <div className="spark-empty">no data in the last 5 min</div>}
               </div>
             </div>
 
