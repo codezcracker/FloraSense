@@ -4,7 +4,15 @@ import {
   CartesianGrid, ResponsiveContainer, ReferenceArea, ReferenceDot,
 } from "recharts";
 
+import HoloView from "./HoloView.jsx";
+
 const ARView = lazy(() => import("./ARView.jsx"));
+
+// Add a new design here and it shows up in the Visuals menu
+const DESIGNS = [
+  { id: "classic", name: "Classic Dashboard", desc: "Glass cards and live charts" },
+  { id: "holo",    name: "Holo HUD",          desc: "Sci-fi bio-scanner, Jarvis style" },
+];
 
 const MAX_HISTORY    = 2000;
 const WINDOWS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600]];
@@ -49,6 +57,12 @@ export default function App() {
   const [win,     setWin]     = useState(300);
   const [now,     setNow]     = useState(Date.now());
   const [ready,   setReady]   = useState(false);
+  const [view,    setView]    = useState(() => {
+    const saved = localStorage.getItem("fs-view");
+    return DESIGNS.some(d => d.id === saved) ? saved : "classic";
+  });
+  const [menu,    setMenu]    = useState(false);
+  const pickView = id => { setView(id); setMenu(false); localStorage.setItem("fs-view", id); };
   const [arMode,  setArMode]  = useState(false);
   const esRef       = useRef(null);
 
@@ -172,7 +186,7 @@ export default function App() {
 
         {/* Sidebar */}
         <nav className="sidebar">
-          <div className="si">☰</div>
+          <button className={`si vis${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Visuals">◐<em>Visuals</em></button>
           <div className="sep" />
           <div className="si">⌂</div>
           <div className="si active">⊟</div>
@@ -196,6 +210,7 @@ export default function App() {
               {latest && <span className="brand-sub">· {ago(age)}</span>}
             </div>
             <div className="topbar-right">
+              <button className="ar-btn vis-top" onClick={() => setMenu(m => !m)}>◐ Visuals</button>
               <button className="ar-btn" onClick={() => setArMode(true)} title="Open AR View">
                 <span>📷</span> AR View
               </button>
@@ -212,6 +227,22 @@ export default function App() {
             </Suspense>
           )}
 
+          {menu && <div className="vis-backdrop" onClick={() => setMenu(false)} />}
+          {menu && (
+            <div className="vis-menu glass">
+              <div className="vis-title">VISUALS</div>
+              {DESIGNS.map((d, i) => (
+                <button key={d.id} className={`vis-item${view === d.id ? " active" : ""}`} onClick={() => pickView(d.id)}>
+                  <span className={`vis-thumb t-${d.id}`} />
+                  <span><b>{i + 1}. {d.name}</b><small>{d.desc}</small></span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {view === "holo" ? (
+            <HoloView latest={latest} history={history} online={online} now={now} />
+          ) : (
           <div className="content">
 
             {/* ESP32 status — most important thing on the page */}
@@ -513,6 +544,7 @@ export default function App() {
             </div>
 
           </div>
+          )}
         </div>
       </div>
     </>

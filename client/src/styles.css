@@ -293,6 +293,29 @@ body {
 @media (max-width: 860px) { .spark { width: 100%; margin-left: 0; } }
 @media (max-width: 540px) { .hero { padding: 16px; gap: 16px; } .hero-status { font-size: 26px; } .radar { width: 84px; height: 84px; } .radar i:nth-child(2) { inset: 10px; } .radar i:nth-child(3), .radar-ping { inset: 20px; } .radar-core { width: 36px; height: 36px; font-size: 17px; } }
 
+/* ── Visuals menu ── */
+button.si { border: 0; background: none; font-family: inherit; flex-direction: column; gap: 1px; }
+.si.vis { width: 52px; height: 52px; font-size: 20px; color: var(--text); }
+.si.vis em { font-style: normal; font-size: 9px; letter-spacing: .3px; }
+.vis-top { display: none; }
+.vis-backdrop { position: fixed; inset: 0; z-index: 40; }
+.vis-menu {
+  position: fixed; left: 78px; top: 16px; z-index: 41; width: 300px; padding: 12px; border-radius: 18px;
+}
+.vis-menu:hover { transform: none; }
+.vis-title { font-size: 10px; letter-spacing: 2px; color: var(--muted); margin: 2px 6px 8px; }
+.vis-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border-radius: 12px;
+  background: none; border: 1px solid transparent; color: var(--text); text-align: left; cursor: pointer; font-family: inherit;
+}
+.vis-item:hover { background: rgba(255,255,255,.07); }
+.vis-item.active { border-color: var(--amber); background: rgba(224,146,68,.12); }
+.vis-item b { display: block; font-size: 13px; }
+.vis-item small { font-size: 11px; color: var(--muted); }
+.vis-thumb { width: 64px; height: 44px; border-radius: 8px; flex-shrink: 0; border: 1px solid var(--border); }
+.vis-thumb.t-classic { background: linear-gradient(135deg, #2a1a08, #6b4423 60%, #e09244); }
+.vis-thumb.t-holo { background: radial-gradient(circle at 50% 50%, #38e8ff 0 6px, transparent 7px), radial-gradient(circle, transparent 14px, rgba(56,232,255,.5) 15px 16px, transparent 17px), #02101a; }
+
 /* ── AR button ── */
 .ar-btn {
   display: flex; align-items: center; gap: 6px;
@@ -349,5 +372,7 @@ body {
   .brand-sub { display: none; }
   .brand-name { font-size: 16px; }
   .ar-btn, .badge { white-space: nowrap; }
+  .vis-top { display: flex; }
+  .vis-menu { left: 14px; right: 14px; top: 64px; width: auto; }
   .env-val { font-size: 18px; }
 }
