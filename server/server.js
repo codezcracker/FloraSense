@@ -10,7 +10,7 @@ const PORT    = process.env.PORT || 3001;
 const API_KEY = process.env.API_KEY || "change-me-soil-key";
 const MAX_KEEP = 5000;
 
-const DATA_DIR  = path.join(__dirname, "data");
+const DATA_DIR  = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "readings.jsonl");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -40,7 +40,8 @@ const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "10kb" }));
+const smallJson = express.json({ limit: "10kb" });
+app.use((req, res, next) => (req.path === "/api/layout" ? next() : smallJson(req, res, next)));
 
 // ---- ESP32 posts here ----
 app.post("/api/readings", (req, res) => {
@@ -48,16 +49,25 @@ app.post("/api/readings", (req, res) => {
     return res.status(401).json({ error: "bad api key" });
 
   const body = req.body || {};
-  const reading = { time: Date.now(), device: String(body.device || "soil-1") };
-  for (const f of FIELDS) {
+  const reading = { time: Date.now(), device: String(body.device || "soil-1").slice(0, 32) };
+  const full = FIELDS.filter(f => body[f] !== undefined);
+
+  // A moisture-only node sends just {device, moisture}.
+  // Anything that sends sensor fields must send all of them.
+  if (full.length === 0 && !Number.isFinite(Number(body.moisture)))
+    return res.status(400).json({ error: "send moisture, or the full set of fields" });
+  for (const f of full.length ? FIELDS : []) {
     const v = Number(body[f]);
-    if (!Number.isFinite(v))
+    if (body[f] === null || !Number.isFinite(v))
       return res.status(400).json({ error: `missing or invalid field: ${f}` });
     reading[f] = v;
   }
 
-  // optional: older firmware does not send it
-  if (Number.isFinite(body.moisture)) reading.moisture = body.moisture;
+  if (body.moisture !== undefined) {
+    const m = Number(body.moisture);
+    if (!Number.isFinite(m)) return res.status(400).json({ error: "invalid field: moisture" });
+    reading.moisture = m;
+  }
 
   readings.push(reading);
   if (readings.length > MAX_KEEP) readings.shift();
@@ -104,6 +114,28 @@ app.get("/api/readings", (req, res) => {
 });
 
 app.get("/api/health", (req, res) => res.json({ ok: true, count: readings.length }));
+
+// ---- Sensor map layout (positions + optional background photo) ----
+const LAYOUT_FILE = path.join(DATA_DIR, "layout.json");
+const emptyLayout = { bg: null, pos: {} };
+app.get("/api/layout", (req, res) => {
+  try { res.json(JSON.parse(fs.readFileSync(LAYOUT_FILE, "utf8"))); }
+  catch { res.json(emptyLayout); }
+});
+app.put("/api/layout", express.json({ limit: "3mb" }), (req, res) => {
+  const { bg, pos } = req.body || {};
+  if (!pos || typeof pos !== "object") return res.status(400).json({ error: "bad layout" });
+  if (bg != null && (typeof bg !== "string" || !bg.startsWith("data:image/")))
+    return res.status(400).json({ error: "bad background" });
+  const clean = {};
+  for (const [id, p] of Object.entries(pos).slice(0, 50)) {
+    const x = Number(p?.x), y = Number(p?.y);
+    if (Number.isFinite(x) && Number.isFinite(y))
+      clean[id.slice(0, 32)] = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+  }
+  fs.writeFile(LAYOUT_FILE, JSON.stringify({ bg: bg ?? null, pos: clean }), () => {});
+  res.json({ ok: true });
+});
 
 // ---- Serve built React app ----
 const DIST = path.join(__dirname, "..", "client", "dist");

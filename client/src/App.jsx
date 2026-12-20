@@ -1,10 +1,11 @@
-import { useEffect, useState, useRef, lazy, Suspense } from "react";
+import { useEffect, useState, useRef, useMemo, lazy, Suspense } from "react";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip,
   CartesianGrid, ResponsiveContainer, ReferenceArea, ReferenceDot,
 } from "recharts";
 
 import HoloView from "./HoloView.jsx";
+import GardenMap from "./GardenMap.jsx";
 
 const ARView = lazy(() => import("./ARView.jsx"));
 
@@ -81,7 +82,8 @@ export default function App() {
     es.onmessage = (e) => {
       try {
         const reading = JSON.parse(e.data);
-        setLatest(reading);
+        // moisture-only nodes must not replace the main sensor's full reading
+        if (reading.ec != null) setLatest(reading);
         setHistory(prev => {
           const next = [...prev, reading];
           return next.length > MAX_HISTORY ? next.slice(-MAX_HISTORY) : next;
@@ -102,11 +104,23 @@ export default function App() {
           const seen = new Set(rows.map(r => r.time));
           return [...rows, ...prev.filter(r => !seen.has(r.time))].slice(-MAX_HISTORY);
         });
-        setLatest(prev => prev ?? rows[rows.length - 1] ?? null);
+        setLatest(prev => prev ?? [...rows].reverse().find(r => r.ec != null) ?? null);
       })
       .catch(() => {})
       .finally(() => setReady(true));
   }, []);
+
+  // readings from the main (full) sensor only; moisture nodes have their own dots on the map
+  const mainHistory = useMemo(() => history.filter(r => r.ec != null), [history]);
+  // newest reading of every device that reports moisture
+  const sensors = useMemo(() => {
+    const byDevice = {};
+    for (const r of history) if (r.moisture != null) byDevice[r.device] = r;
+    return Object.values(byDevice).map(r => ({ id: r.device, moisture: r.moisture, time: r.time }));
+  }, [history]);
+  const liveSensors = sensors.filter(s => now - s.time < OFFLINE_AFTER * 2);
+  const garden = liveSensors.length
+    ? liveSensors.reduce((a, s) => a + s.moisture, 0) / liveSensors.length : null;
 
   const h      = health(latest);
   const age    = latest ? now - latest.time : null;
@@ -123,7 +137,7 @@ export default function App() {
   const from = now - win * 1000;
   const chartData = [];
   const values = [];
-  history.forEach(r => {
+  mainHistory.forEach(r => {
     if (r.time < from || r[metric] == null) return;
     const prev = chartData[chartData.length - 1];
     if (prev && r.time - prev.time > GAP_MS) chartData.push({ time: prev.time + 1, value: null });
@@ -140,7 +154,7 @@ export default function App() {
   const lastPoint = latest && latest[metric] != null ? { x: latest.time, y: latest[metric] } : null
   const state = online ? "on" : latest ? "off" : "wait";
 
-  const recent = history.filter(r => r.time >= now - SPARK_MS && r[metric] != null);
+  const recent = mainHistory.filter(r => r.time >= now - SPARK_MS && r[metric] != null);
   // window grows with the data, from 60 s up to 5 min, so a young graph isn't a sliver
   const sparkSpan = Math.min(SPARK_MS, Math.max(60000, recent.length ? now - recent[0].time : 0));
   const sparkFrom = now - sparkSpan;
@@ -322,8 +336,8 @@ export default function App() {
               <div className="stat-card glass">
                 <div className="stat-icon" style={{ color: "var(--blue)" }}>💦</div>
                 <div>
-                  <div className="stat-label">Moisture</div>
-                  <div className="stat-value">{v("moisture", 1)}%</div>
+                  <div className="stat-label">Garden moisture{liveSensors.length > 1 ? ` · ${liveSensors.length} sensors` : ""}</div>
+                  <div className="stat-value">{garden == null ? "–" : garden.toFixed(1)}%</div>
                 </div>
               </div>
               <div className="stat-card glass">
@@ -344,10 +358,12 @@ export default function App() {
                 <div className="stat-icon" style={{ color: "var(--amber)" }}>📡</div>
                 <div>
                   <div className="stat-label">Readings</div>
-                  <div className="stat-value">{history.length}</div>
+                  <div className="stat-value">{mainHistory.length}</div>
                 </div>
               </div>
             </div>
+
+            <GardenMap sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
 
             {/* Device grid */}
             <div className="grid">
