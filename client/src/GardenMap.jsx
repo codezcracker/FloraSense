@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 
 // moisture % -> color: dry red, amber, green, wet blue
 const STOPS = [
@@ -22,177 +24,188 @@ function moistureRGB(m) {
 const rgb = m => `rgb(${moistureRGB(m).join(",")})`;
 const status = m => (m < 30 ? "Needs water" : m < 70 ? "Good" : "Wet");
 const ago = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// default background: a simple garden plan, replaced if you upload a photo
-const GardenPlan = () => (
-  <svg className="gmap-plan" viewBox="0 0 160 90" preserveAspectRatio="none">
-    <rect width="160" height="90" fill="#2f4a2a" />
-    <path d="M0 52 C40 46 70 62 110 54 S150 44 160 48 L160 60 C150 56 120 66 90 64 S30 58 0 62Z" fill="#8a7a5a" opacity=".55" />
-    {[[10,10,42,26],[60,8,40,28],[108,12,42,24],[12,64,44,20],[66,70,36,16],[112,66,38,18]].map(([x,y,w,h],i) => (
-      <g key={i}>
-        <rect x={x} y={y} width={w} height={h} rx="3" fill="#4a3a28" stroke="#6b563b" strokeWidth="1" />
-        {Array.from({ length: Math.floor(w / 7) }, (_, k) => (
-          <circle key={k} cx={x + 5 + k * 7} cy={y + h / 2} r="1.6" fill="#5fae5f" opacity=".7" />
-        ))}
-      </g>
-    ))}
-  </svg>
-);
+const TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const LS_KEY = "fs-layout";
+const EMPTY = { center: null, zoom: null, pos: {} };
 
+// sensors with no saved spot are spread around a point until you drag them
+const spot = (c, i, n) => ({ lat: c.lat + (i % 2 ? -1 : 1) * 0.00003, lng: c.lng + (i - (n - 1) / 2) * 0.00008 });
 
-const GW = 48, GH = 30; // heatmap resolution, stretched to the map size
-
-function drawHeat(canvas, pts) {
-  const ctx = canvas.getContext("2d");
-  const img = ctx.createImageData(GW, GH);
-  for (let gy = 0; gy < GH; gy++) {
-    for (let gx = 0; gx < GW; gx++) {
-      const x = (gx + 0.5) / GW, y = (gy + 0.5) / GH;
-      // inverse-distance weighting: nearer sensors count more
-      let wSum = 0, vSum = 0;
-      for (const p of pts) {
-        const d2 = (x - p.x) ** 2 + (y - p.y) ** 2 + 0.002;
-        const w = 1 / (d2 * d2);
-        wSum += w; vSum += w * p.m;
-      }
-      const [r, g, b] = moistureRGB(vSum / wSum);
-      const i = (gy * GW + gx) * 4;
-      img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
+// keep only well-formed positions (older versions saved x/y on a drawn plan)
+function clean(l) {
+  const pos = {};
+  for (const [id, p] of Object.entries(l?.pos ?? {})) if (Number.isFinite(p?.lat) && Number.isFinite(p?.lng)) pos[id] = { lat: p.lat, lng: p.lng };
+  return { center: l?.center ?? null, zoom: l?.zoom ?? null, pos };
 }
 
-function shrink(file, maxW = 1100) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const im = new Image();
-    im.onload = () => {
-      const k = Math.min(1, maxW / im.width);
-      const c = document.createElement("canvas");
-      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", 0.72));
-    };
-    im.onerror = reject;
-    im.src = url;
-  });
+function pinHtml(s) {
+  const c = s.online ? rgb(s.moisture) : "#6b6b6b";
+  const num = s.online ? `${Math.round(s.moisture)}<small>%</small>` : "–";
+  return `<div class="gpin${s.online ? "" : " off"}" style="--c:${c}"><b>${num}</b><span>${esc(s.id)}</span></div>`;
 }
 
 export default function GardenMap({ sensors, now, offlineAfter, garden }) {
-  const [layout, setLayout] = useState({ bg: null, pos: {} });
+  const [layout, setLayout] = useState(EMPTY);
+  const [loaded, setLoaded] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [heat, setHeat] = useState(true);
+  const [zones, setZones] = useState(true);
   const [err, setErr] = useState("");
+  const [query, setQuery] = useState("");
+  const boxRef = useRef(null);
   const mapRef = useRef(null);
-  const canvasRef = useRef(null);
-  const drag = useRef(null);
+  const marks = useRef({});   // id -> { marker, circle, html }
+  const layoutRef = useRef(layout);
+  const dragging = useRef(null);
+  layoutRef.current = layout;
 
-  useEffect(() => {
-    fetch("/api/layout").then(r => r.json())
-      .then(l => setLayout({ bg: l.bg ?? null, pos: l.pos ?? {} }))
-      .catch(() => {});
-  }, []);
+  const placed = sensors.map(s => ({ ...s, online: now - s.time < offlineAfter }));
+  const live = placed.filter(s => s.online);
+
+  // ---- layout storage: server (shared) + this browser (survives server restarts) ----
+  const push = next => fetch("/api/layout", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next),
+  }).then(r => setErr(r.ok ? "" : "Could not save layout")).catch(() => setErr("Could not save layout"));
 
   const save = next => {
     setLayout(next);
-    fetch("/api/layout", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next),
-    }).then(r => setErr(r.ok ? "" : "Could not save layout")).catch(() => setErr("Could not save layout"));
+    try { localStorage.setItem(LS_KEY, JSON.stringify(next)); } catch {}
+    push(next);
   };
 
-  // sensors without a saved position get spread along the middle until you place them
-  const placed = sensors.map((s, i) => ({
-    ...s,
-    online: now - s.time < offlineAfter,
-    ...(layout.pos[s.id] ?? { x: (i + 1) / (sensors.length + 1), y: i % 2 ? 0.62 : 0.38 }),
-  }));
-
-  const live = placed.filter(s => s.online);
-  const liveKey = live.map(s => `${s.id}:${s.x.toFixed(3)},${s.y.toFixed(3)},${Math.round(s.moisture)}`).join("|");
   useEffect(() => {
-    const c = canvasRef.current;
-    if (c && live.length) drawHeat(c, live.map(s => ({ x: s.x, y: s.y, m: s.moisture })));
-  }, [liveKey]);
+    let local = null;
+    try { local = clean(JSON.parse(localStorage.getItem(LS_KEY))); } catch {}
+    fetch("/api/layout").then(r => r.json()).then(s => {
+      const server = clean(s);
+      const serverHas = server.center || Object.keys(server.pos).length > 0;
+      const localHas = local && (local.center || Object.keys(local.pos).length > 0);
+      if (!serverHas && localHas) { setLayout(local); push(local); }   // server was wiped: restore it
+      else { setLayout(server); try { localStorage.setItem(LS_KEY, JSON.stringify(server)); } catch {} }
+    }).catch(() => { if (local) setLayout(local); }).finally(() => setLoaded(true));
+  }, []);
 
-  const onDown = (e, id) => {
-    if (!edit) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = id;
-  };
-  const onMove = e => {
-    if (!drag.current) return;
-    const r = mapRef.current.getBoundingClientRect();
-    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-    const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-    setLayout(l => ({ ...l, pos: { ...l.pos, ...Object.fromEntries(placed.map(s => [s.id, { x: s.x, y: s.y }])), [drag.current]: { x, y } } }));
-  };
-  const onUp = () => {
-    if (!drag.current) return;
-    drag.current = null;
-    save(layout);
+  // ---- create the map once ----
+  useEffect(() => {
+    const m = L.map(boxRef.current, { zoomControl: true, attributionControl: true, maxZoom: 21 }).setView([20, 0], 2);
+    L.tileLayer(TILES, { maxNativeZoom: 19, maxZoom: 21, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }).addTo(m);
+    mapRef.current = m;
+    setTimeout(() => m.invalidateSize(), 100);
+    return () => { m.remove(); mapRef.current = null; marks.current = {}; };
+  }, []);
+
+  // jump to the saved view once the layout has loaded
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!loaded || !m || !layout.center) return;
+    if (!m._fsViewSet) { m.setView(layout.center, layout.zoom ?? 19); m._fsViewSet = true; }
+  }, [loaded, layout.center]);
+
+  // ---- keep pins and moisture zones in step with the data ----
+  const key = placed.map(s => `${s.id}:${s.online}:${Math.round(s.moisture)}`).join("|") + `|${edit}|${zones}|${JSON.stringify(layout.pos)}`;
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    const centre = layout.center ? { lat: layout.center[0], lng: layout.center[1] } : m.getCenter();
+    const ids = new Set(placed.map(s => s.id));
+    for (const id of Object.keys(marks.current)) {
+      if (!ids.has(id)) { marks.current[id].marker.remove(); marks.current[id].circle?.remove(); delete marks.current[id]; }
+    }
+    placed.forEach((s, i) => {
+      const p = layout.pos[s.id] ?? spot(centre, i, placed.length);
+      let e = marks.current[s.id];
+      if (!e) {
+        const marker = L.marker([p.lat, p.lng], { draggable: false, icon: L.divIcon({ className: "gpin-wrap", html: "", iconSize: [0, 0] }) }).addTo(m);
+        marker.on("dragstart", () => { dragging.current = s.id; });
+        marker.on("drag", () => marks.current[s.id]?.circle?.setLatLng(marker.getLatLng()));
+        marker.on("dragend", () => {
+          dragging.current = null;
+          const ll = marker.getLatLng();
+          save({ ...layoutRef.current, pos: { ...layoutRef.current.pos, [s.id]: { lat: ll.lat, lng: ll.lng } } });
+        });
+        e = marks.current[s.id] = { marker, circle: null, html: "" };
+      }
+      if (dragging.current !== s.id) e.marker.setLatLng([p.lat, p.lng]);
+      const html = pinHtml(s);
+      if (html !== e.html && dragging.current !== s.id) { e.marker.setIcon(L.divIcon({ className: "gpin-wrap", html, iconSize: [0, 0] })); e.html = html; }
+      edit ? e.marker.dragging.enable() : e.marker.dragging.disable();
+
+      if (zones && s.online) {
+        const c = rgb(s.moisture);
+        if (!e.circle) e.circle = L.circle([p.lat, p.lng], { radius: 8, interactive: false, weight: 1 }).addTo(m);
+        e.circle.setLatLng([p.lat, p.lng]).setStyle({ color: c, fillColor: c, fillOpacity: 0.35, opacity: 0.8 });
+      } else if (e.circle) { e.circle.remove(); e.circle = null; }
+    });
+  }, [key, loaded]);
+
+  const toggleEdit = () => {
+    const m = mapRef.current;
+    if (!edit) {
+      // pins without a saved spot appear in the middle of what you are looking at
+      const c = m.getCenter(), pos = { ...layout.pos };
+      placed.forEach((s, i) => { if (!pos[s.id]) pos[s.id] = spot(c, i, placed.length); });
+      setLayout({ ...layout, pos });
+      setEdit(true);
+    } else {
+      const c = m.getCenter();
+      save({ center: [c.lat, c.lng], zoom: m.getZoom(), pos: layoutRef.current.pos });
+      setEdit(false);
+    }
   };
 
-  const pickPhoto = async e => {
-    const f = e.target.files?.[0];
-    e.target.value = "";
-    if (!f) return;
-    try { save({ ...layout, bg: await shrink(f) }); } catch { setErr("Could not read that image"); }
+  const find = async e => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
+      const [hit] = await r.json();
+      if (hit) { mapRef.current.setView([+hit.lat, +hit.lon], 19); setErr(""); } else setErr("Address not found");
+    } catch { setErr("Search failed"); }
   };
+  const here = () => navigator.geolocation?.getCurrentPosition(
+    p => mapRef.current.setView([p.coords.latitude, p.coords.longitude], 20),
+    () => setErr("Could not get your location"),
+  );
 
-  const avg = garden;
   return (
     <div className="gmap-card glass">
       <div className="gmap-head">
         <div>
           <div className="chart-title">Garden map</div>
-          <div className="gmap-sub">Soil moisture across your garden, live from each sensor</div>
+          <div className="gmap-sub">Live soil moisture on a satellite view of your garden</div>
         </div>
         <div className="gmap-tools">
-          <button className={`rtab${heat ? " active" : ""}`} onClick={() => setHeat(h => !h)}>Moisture zones</button>
-          {edit && (
-            <>
-              <label className="rtab">Upload garden photo<input type="file" accept="image/*" hidden onChange={pickPhoto} /></label>
-              {layout.bg && <button className="rtab" onClick={() => save({ ...layout, bg: null })}>Use drawn plan</button>}
-            </>
-          )}
-          <button className={`rtab${edit ? " active" : ""}`} onClick={() => setEdit(e => !e)}>{edit ? "✓ Done" : "✥ Place sensors"}</button>
+          <button className={`rtab${zones ? " active" : ""}`} onClick={() => setZones(z => !z)}>Moisture zones</button>
+          <button className={`rtab${edit ? " active" : ""}`} onClick={toggleEdit}>{edit ? "✓ Save layout" : "✥ Place sensors"}</button>
         </div>
       </div>
 
+      {edit && (
+        <form className="gfind" onSubmit={find}>
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search your address, then zoom in on your garden…" />
+          <button className="rtab" type="submit">Search</button>
+          <button className="rtab" type="button" onClick={here}>📍 My location</button>
+        </form>
+      )}
+
       <div className="gmap-body">
-        <div
-          ref={mapRef}
-          className={`gmap${edit ? " editing" : ""}`}
-          style={layout.bg ? { backgroundImage: `url(${layout.bg})` } : undefined}
-          onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-        >
-          {!layout.bg && <GardenPlan />}
-          {heat && live.length > 0 && <canvas ref={canvasRef} width={GW} height={GH} className="gmap-heat" />}
-          {placed.map(s => (
-            <div
-              key={s.id}
-              className={`gpin${s.online ? "" : " off"}`}
-              style={{ left: `${s.x * 100}%`, top: `${s.y * 100}%`, "--c": s.online ? rgb(s.moisture) : "#6b6b6b" }}
-              onPointerDown={e => onDown(e, s.id)}
-            >
-              <b>{s.online ? Math.round(s.moisture) : "–"}<small>{s.online ? "%" : ""}</small></b>
-              <span>{s.id}</span>
+        <div className={`gmap-wrap${edit ? " editing" : ""}`}>
+          <div ref={boxRef} className="gmap" />
+          {(edit || !layout.center) && loaded && (
+            <div className="gmap-banner">
+              {edit ? "✥ Zoom in on your garden, then drag each pin to where that sensor really is. Press “Save layout” when done."
+                    : "Press “Place sensors”, find your garden on the map and drag the pins onto it."}
             </div>
-          ))}
+          )}
           {placed.length === 0 && <div className="gmap-empty">Waiting for the first sensor to report…</div>}
-          <div className="gmap-banner">
-            {edit ? "✥ Drag each pin to where that sensor sits in your garden. Changes save automatically."
-                  : placed.length > 0 && Object.keys(layout.pos).length < placed.length ? "Tip: press “Place sensors” to put each pin where it really is." : ""}
-          </div>
         </div>
 
         <div className="gside">
-          <div className="gavg" style={{ "--c": avg == null ? "#6b6b6b" : rgb(avg) }}>
+          <div className="gavg" style={{ "--c": garden == null ? "#6b6b6b" : rgb(garden) }}>
             <small>Garden average</small>
-            <b>{avg == null ? "–" : avg.toFixed(0)}<em>{avg == null ? "" : "%"}</em></b>
-            <span>{avg == null ? "no sensors online" : `${status(avg)} · ${live.length} of ${placed.length} sensors online`}</span>
+            <b>{garden == null ? "–" : garden.toFixed(0)}<em>{garden == null ? "" : "%"}</em></b>
+            <span>{garden == null ? "no sensors online" : `${status(garden)} · ${live.length} of ${placed.length} sensors online`}</span>
           </div>
           {placed.map(s => (
             <div key={s.id} className={`grow${s.online ? "" : " off"}`} style={{ "--c": s.online ? rgb(s.moisture) : "#6b6b6b" }}>

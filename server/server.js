@@ -40,8 +40,7 @@ const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 
 const app = express();
 app.use(cors());
-const smallJson = express.json({ limit: "10kb" });
-app.use((req, res, next) => (req.path === "/api/layout" ? next() : smallJson(req, res, next)));
+app.use(express.json({ limit: "10kb" }));
 
 // ---- ESP32 posts here ----
 app.post("/api/readings", (req, res) => {
@@ -115,25 +114,25 @@ app.get("/api/readings", (req, res) => {
 
 app.get("/api/health", (req, res) => res.json({ ok: true, count: readings.length }));
 
-// ---- Sensor map layout (positions + optional background photo) ----
+// ---- Sensor map layout: map view + where each sensor sits (lat/lng) ----
 const LAYOUT_FILE = path.join(DATA_DIR, "layout.json");
-const emptyLayout = { bg: null, pos: {} };
+const emptyLayout = { center: null, zoom: null, pos: {} };
 app.get("/api/layout", (req, res) => {
   try { res.json(JSON.parse(fs.readFileSync(LAYOUT_FILE, "utf8"))); }
   catch { res.json(emptyLayout); }
 });
-app.put("/api/layout", express.json({ limit: "3mb" }), (req, res) => {
-  const { bg, pos } = req.body || {};
+app.put("/api/layout", (req, res) => {
+  const { center, zoom, pos } = req.body || {};
   if (!pos || typeof pos !== "object") return res.status(400).json({ error: "bad layout" });
-  if (bg != null && (typeof bg !== "string" || !bg.startsWith("data:image/")))
-    return res.status(400).json({ error: "bad background" });
+  const ok = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   const clean = {};
   for (const [id, p] of Object.entries(pos).slice(0, 50)) {
-    const x = Number(p?.x), y = Number(p?.y);
-    if (Number.isFinite(x) && Number.isFinite(y))
-      clean[id.slice(0, 32)] = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+    const lat = Number(p?.lat), lng = Number(p?.lng);
+    if (ok(lat, lng)) clean[id.slice(0, 32)] = { lat, lng };
   }
-  fs.writeFile(LAYOUT_FILE, JSON.stringify({ bg: bg ?? null, pos: clean }), () => {});
+  const c = Array.isArray(center) && ok(Number(center[0]), Number(center[1])) ? [Number(center[0]), Number(center[1])] : null;
+  const z = Number.isFinite(Number(zoom)) ? Math.min(22, Math.max(1, Number(zoom))) : null;
+  fs.writeFile(LAYOUT_FILE, JSON.stringify({ center: c, zoom: z, pos: clean }), () => {});
   res.json({ ok: true });
 });
 
