@@ -378,34 +378,51 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 }
 
 /* ---- Garden map ---- */
-.gmap-card { padding: 16px 18px; margin-bottom: 14px; }
-.gmap-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.gmap-card { padding: 18px 20px; margin-bottom: 14px; }
+.gmap-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .gmap-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .gmap-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .gmap-tools .rtab { cursor: pointer; }
+.gmap-body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; }
+@media (max-width: 800px) { .gmap-body { grid-template-columns: 1fr; } }
 .gmap {
-  position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 460px;
-  border-radius: 12px; overflow: hidden; touch-action: none;
-  border: 1px solid var(--border);
-  background-color: #1d2a1b; background-size: cover; background-position: center;
-  background-image:
-    linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
-  background-size: 40px 40px;
+  position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; touch-action: none;
+  border: 1px solid var(--border); background: #2f4a2a center / cover no-repeat;
 }
-.gmap[style*="url"] { background-size: cover; }
-.gmap-heat { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.5; filter: blur(14px); transform: scale(1.1); pointer-events: none; image-rendering: auto; mix-blend-mode: screen; }
-.gdot { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; z-index: 2; user-select: none; }
-.gdot i { width: 18px; height: 18px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 35%, transparent), 0 2px 8px rgba(0,0,0,0.6); }
-.gdot:not(.off) i { animation: gpulse 2.4s infinite; }
-.gdot span { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(15,12,8,0.82); color: var(--text); white-space: nowrap; }
-.gdot.off span { color: var(--muted); }
-.gmap.editing .gdot { cursor: grab; }
-.gmap.editing .gdot i { outline: 2px dashed rgba(255,255,255,0.7); outline-offset: 4px; }
-@keyframes gpulse { 50% { box-shadow: 0 0 0 9px transparent, 0 2px 8px rgba(0,0,0,0.6); } }
-.gmap-empty, .gmap-hint { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--muted); }
-.gmap-empty { top: 45%; }
-.gmap-hint { bottom: 8px; color: #fff; text-shadow: 0 1px 4px #000; }
-.gmap-legend { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--muted); }
-.gmap-legend i { width: 140px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgb(224,85,85), rgb(224,146,68) 30%, rgb(92,188,122) 60%, rgb(56,160,240)); }
-.gmap-legend em { margin-left: auto; color: var(--amber); font-style: normal; }
+.gmap-plan { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gmap-heat { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.32; filter: blur(8px); transform: scale(1.08); pointer-events: none; }
+.gpin { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; z-index: 2; user-select: none; }
+.gpin b {
+  position: relative; min-width: 44px; height: 44px; padding: 0 6px; border-radius: 50%;
+  background: var(--c); color: #14100a; display: flex; align-items: baseline; justify-content: center; padding-top: 10px; font-size: 17px; font-weight: 800;
+  border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+}
+.gpin b::after { content: ""; position: absolute; left: 50%; bottom: -11px; transform: translateX(-50%); border: 7px solid transparent; border-top: 9px solid #fff; border-bottom: 0; }
+.gpin b small { font-size: 10px; font-weight: 700; margin-left: 1px; }
+.gpin span { margin-top: 8px; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 9px; background: rgba(12,10,6,0.85); color: #fff; white-space: nowrap; }
+.gpin.off b { color: #ddd; opacity: .85; }
+.gmap.editing .gpin { cursor: grab; }
+.gmap.editing .gpin b { outline: 2px dashed #fff; outline-offset: 5px; }
+.gmap-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: #fff; }
+.gmap-banner { position: absolute; left: 10px; right: 10px; bottom: 10px; font-size: 12px; color: #fff; background: rgba(12,10,6,0.72); border-radius: 9px; padding: 6px 10px; text-align: center; }
+.gmap-banner:empty { display: none; }
+
+.gside { display: flex; flex-direction: column; gap: 10px; }
+.gavg { border-radius: 14px; padding: 14px 16px; background: color-mix(in srgb, var(--c) 16%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); display: flex; flex-direction: column; }
+.gavg small { font-size: 10px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.gavg b { font-size: 40px; line-height: 1.1; color: var(--c); font-weight: 800; }
+.gavg b em { font-size: 18px; font-style: normal; margin-left: 2px; }
+.gavg span { font-size: 12px; color: var(--muted); }
+.grow { padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid var(--border); }
+.grow-top { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.grow-top i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+.grow-top em { font-style: normal; font-size: 11px; color: var(--muted); margin-left: auto; }
+.grow-top strong { font-size: 15px; color: var(--c); min-width: 36px; text-align: right; }
+.gbar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); margin-top: 7px; overflow: hidden; }
+.gbar u { display: block; height: 100%; background: var(--c); border-radius: 3px; transition: width .6s; }
+.grow.off { opacity: .6; }
+.gkey { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--text); padding: 4px 2px; }
+.gkey span { display: flex; align-items: center; gap: 8px; }
+.gkey i { width: 12px; height: 12px; border-radius: 4px; }
+.gkey small { color: var(--muted); margin-left: auto; }
+.gerr { font-size: 11px; color: var(--amber); }
