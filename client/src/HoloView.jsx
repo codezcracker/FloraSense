@@ -218,7 +218,7 @@ export default function HoloView({ latest, history, online, now }) {
         <div className="hp holo-log">
           <h4>DATA STREAM</h4>
           {history.slice(-6).reverse().map(r => (
-            <div key={r.time}>{clock(r.time)} · M {r.moisture?.toFixed(1) ?? "--"} T {r.temp.toFixed(1)} EC {Math.round(r.ec)} pH {r.ph.toFixed(1)}</div>
+            <div key={r.time}>{clock(r.time)} · M {r.moisture?.toFixed(1) ?? "--"} T {r.temp?.toFixed(1) ?? "--"} EC {r.ec == null ? "--" : Math.round(r.ec)} pH {r.ph?.toFixed(1) ?? "--"}</div>
           ))}
           {history.length === 0 && <div>— no packets —</div>}
         </div>

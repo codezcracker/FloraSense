@@ -255,7 +255,7 @@ export default function App() {
           )}
 
           {view === "holo" ? (
-            <HoloView latest={latest} history={history} online={online} now={now} />
+            <HoloView latest={latest} history={mainHistory}online={online} now={now} />
           ) : (
           <div className="content">
 
