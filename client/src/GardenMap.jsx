@@ -26,7 +26,17 @@ const status = m => (m < 30 ? "Needs water" : m < 70 ? "Good" : "Wet");
 const ago = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+const esri = (name, o = {}) => L.tileLayer(`${ESRI}/${name}/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, maxZoom: 21, attribution: "© Esri, Maxar, Earthstar Geographics", ...o });
+// every map type you can pick from the layer switcher (all free, no key needed)
+const baseMaps = () => ({
+  "Satellite": esri("World_Imagery"),
+  "Satellite (Clarity, sharper)": L.tileLayer("https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 19, maxZoom: 21, attribution: "© Esri, Maxar" }),
+  "Satellite + labels": L.layerGroup([esri("World_Imagery"), esri("Reference/World_Boundaries_and_Places", { maxNativeZoom: 19 }), esri("Reference/World_Transportation", { maxNativeZoom: 19 })]),
+  "Streets": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxNativeZoom: 19, maxZoom: 21, attribution: "© OpenStreetMap contributors" }),
+  "Terrain": L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png", { maxNativeZoom: 17, maxZoom: 21, attribution: "© OpenTopoMap, OpenStreetMap" }),
+  "Dark": L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxNativeZoom: 19, maxZoom: 21, attribution: "© CARTO, OpenStreetMap contributors" }),
+});
 const LS_KEY = "fs-layout";
 const EMPTY = { center: null, zoom: null, pos: {}, areas: [] };
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -112,7 +122,11 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
   // ---- create the map once ----
   useEffect(() => {
     const m = L.map(boxRef.current, { zoomControl: true, attributionControl: true, maxZoom: 21 }).setView([20, 0], 2);
-    L.tileLayer(TILES, { maxNativeZoom: 19, maxZoom: 21, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }).addTo(m);
+    const bases = baseMaps();
+    const saved = localStorage.getItem("fs-basemap");
+    (bases[saved] ?? bases["Satellite"]).addTo(m);
+    L.control.layers(bases, null, { position: "topright", collapsed: false }).addTo(m);
+    m.on("baselayerchange", e => { try { localStorage.setItem("fs-basemap", e.name); } catch {} });
     mapRef.current = m;
     m.on("click", e => {
       const d = dref.current;
@@ -244,6 +258,8 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
   const find = async e => {
     e.preventDefault();
     if (!query.trim()) return;
+    const ll = query.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);   // "25.2048, 55.2708"
+    if (ll) { mapRef.current.setView([+ll[1], +ll[2]], 19); setErr(""); return; }
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
       const [hit] = await r.json();
@@ -278,7 +294,7 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
 
       {edit && (
         <form className="gfind" onSubmit={find}>
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search your address, then zoom in on your garden…" />
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Address, place name, or coordinates like 25.2048, 55.2708" />
           <button className="rtab" type="submit">Search</button>
           <button className="rtab" type="button" onClick={here}>📍 My location</button>
         </form>

@@ -440,3 +440,7 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 .grow.area .grow-top i { border-radius: 3px; }
 .gname { flex: 1; min-width: 0; background: rgba(0,0,0,.3); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 13px; padding: 2px 6px; }
 .gdel { background: none; border: 0; color: var(--amber); cursor: pointer; font-size: 14px; }
+
+.gmap .leaflet-control-layers { background: rgba(20,15,8,0.9); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 11px; }
+.gmap .leaflet-control-layers-expanded { padding: 6px 10px; }
+@media (max-width: 800px) { .gmap .leaflet-control-layers { max-width: 150px; } }
