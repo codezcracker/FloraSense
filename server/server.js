@@ -40,7 +40,7 @@ const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "10kb" }));
+app.use(express.json({ limit: "64kb" }));
 
 // ---- ESP32 posts here ----
 app.post("/api/readings", (req, res) => {
@@ -116,13 +116,13 @@ app.get("/api/health", (req, res) => res.json({ ok: true, count: readings.length
 
 // ---- Sensor map layout: map view + where each sensor sits (lat/lng) ----
 const LAYOUT_FILE = path.join(DATA_DIR, "layout.json");
-const emptyLayout = { center: null, zoom: null, pos: {} };
+const emptyLayout = { center: null, zoom: null, pos: {}, areas: [] };
 app.get("/api/layout", (req, res) => {
   try { res.json(JSON.parse(fs.readFileSync(LAYOUT_FILE, "utf8"))); }
   catch { res.json(emptyLayout); }
 });
 app.put("/api/layout", (req, res) => {
-  const { center, zoom, pos } = req.body || {};
+  const { center, zoom, pos, areas } = req.body || {};
   if (!pos || typeof pos !== "object") return res.status(400).json({ error: "bad layout" });
   const ok = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   const clean = {};
@@ -132,7 +132,13 @@ app.put("/api/layout", (req, res) => {
   }
   const c = Array.isArray(center) && ok(Number(center[0]), Number(center[1])) ? [Number(center[0]), Number(center[1])] : null;
   const z = Number.isFinite(Number(zoom)) ? Math.min(22, Math.max(1, Number(zoom))) : null;
-  fs.writeFile(LAYOUT_FILE, JSON.stringify({ center: c, zoom: z, pos: clean }), () => {});
+  const cleanAreas = [];
+  for (const a of (Array.isArray(areas) ? areas : []).slice(0, 30)) {
+    const pts = (Array.isArray(a?.pts) ? a.pts : []).slice(0, 100)
+      .map(q => [Number(q?.[0]), Number(q?.[1])]).filter(q => ok(q[0], q[1]));
+    if (pts.length >= 3) cleanAreas.push({ id: String(a.id).slice(0, 20), name: String(a.name ?? "Area").slice(0, 40), pts });
+  }
+  fs.writeFile(LAYOUT_FILE, JSON.stringify({ center: c, zoom: z, pos: clean, areas: cleanAreas }), () => {});
   res.json({ ok: true });
 });
 

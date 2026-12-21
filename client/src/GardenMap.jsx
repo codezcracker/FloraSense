@@ -28,7 +28,19 @@ const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 
 const TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 const LS_KEY = "fs-layout";
-const EMPTY = { center: null, zoom: null, pos: {} };
+const EMPTY = { center: null, zoom: null, pos: {}, areas: [] };
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+// is the point inside the polygon? (ray casting)
+function inside(pt, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > pt.lat) !== (yj > pt.lat) && pt.lng < ((xj - xi) * (pt.lat - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+const centroid = pts => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 
 // sensors with no saved spot are spread around a point until you drag them
 const spot = (c, i, n) => ({ lat: c.lat + (i % 2 ? -1 : 1) * 0.00003, lng: c.lng + (i - (n - 1) / 2) * 0.00008 });
@@ -37,7 +49,10 @@ const spot = (c, i, n) => ({ lat: c.lat + (i % 2 ? -1 : 1) * 0.00003, lng: c.lng
 function clean(l) {
   const pos = {};
   for (const [id, p] of Object.entries(l?.pos ?? {})) if (Number.isFinite(p?.lat) && Number.isFinite(p?.lng)) pos[id] = { lat: p.lat, lng: p.lng };
-  return { center: l?.center ?? null, zoom: l?.zoom ?? null, pos };
+  const areas = (Array.isArray(l?.areas) ? l.areas : [])
+    .filter(a => a && Array.isArray(a.pts) && a.pts.length >= 3 && a.pts.every(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])))
+    .map(a => ({ id: String(a.id), name: String(a.name ?? "Area"), pts: a.pts.map(q => [q[0], q[1]]) }));
+  return { center: l?.center ?? null, zoom: l?.zoom ?? null, pos, areas };
 }
 
 function pinHtml(s) {
@@ -53,12 +68,20 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
   const [zones, setZones] = useState(true);
   const [err, setErr] = useState("");
   const [query, setQuery] = useState("");
+  const [drawing, setDrawing] = useState(false);
+  const [dpts, setDpts] = useState([]);
   const boxRef = useRef(null);
   const mapRef = useRef(null);
   const marks = useRef({});   // id -> { marker, circle, html }
   const layoutRef = useRef(layout);
   const dragging = useRef(null);
+  const vdrag = useRef(false);
+  const areaLayer = useRef(null);
+  const drawLayer = useRef(null);
+  const dref = useRef({ drawing: false, pts: [] });
+  const finishRef = useRef(() => {});
   layoutRef.current = layout;
+  dref.current = { drawing, pts: dpts };
 
   const placed = sensors.map(s => ({ ...s, online: now - s.time < offlineAfter }));
   const live = placed.filter(s => s.online);
@@ -79,8 +102,8 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
     try { local = clean(JSON.parse(localStorage.getItem(LS_KEY))); } catch {}
     fetch("/api/layout").then(r => r.json()).then(s => {
       const server = clean(s);
-      const serverHas = server.center || Object.keys(server.pos).length > 0;
-      const localHas = local && (local.center || Object.keys(local.pos).length > 0);
+      const serverHas = server.center || Object.keys(server.pos).length > 0 || server.areas.length > 0;
+      const localHas = local && (local.center || Object.keys(local.pos).length > 0 || local.areas.length > 0);
       if (!serverHas && localHas) { setLayout(local); push(local); }   // server was wiped: restore it
       else { setLayout(server); try { localStorage.setItem(LS_KEY, JSON.stringify(server)); } catch {} }
     }).catch(() => { if (local) setLayout(local); }).finally(() => setLoaded(true));
@@ -91,8 +114,17 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
     const m = L.map(boxRef.current, { zoomControl: true, attributionControl: true, maxZoom: 21 }).setView([20, 0], 2);
     L.tileLayer(TILES, { maxNativeZoom: 19, maxZoom: 21, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }).addTo(m);
     mapRef.current = m;
+    m.on("click", e => {
+      const d = dref.current;
+      if (!d.drawing) return;
+      if (d.pts.length >= 3) {   // clicking the first point closes the shape
+        const a = m.latLngToContainerPoint(d.pts[0]), b = m.latLngToContainerPoint(e.latlng);
+        if (a.distanceTo(b) < 14) { finishRef.current(); return; }
+      }
+      setDpts([...d.pts, [e.latlng.lat, e.latlng.lng]]);
+    });
     setTimeout(() => m.invalidateSize(), 100);
-    return () => { m.remove(); mapRef.current = null; marks.current = {}; };
+    return () => { m.remove(); mapRef.current = null; marks.current = {}; areaLayer.current = null; drawLayer.current = null; };
   }, []);
 
   // jump to the saved view once the layout has loaded
@@ -139,6 +171,60 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
     });
   }, [key, loaded]);
 
+  // average moisture of the online sensors standing inside each area
+  const areaStats = layout.areas.map(a => {
+    const inn = live.filter(s => layout.pos[s.id] && inside(layout.pos[s.id], a.pts));
+    return { ...a, n: inn.length, avg: inn.length ? inn.reduce((t, s) => t + s.moisture, 0) / inn.length : null };
+  });
+  const areaKey = JSON.stringify(areaStats.map(a => [a.id, a.name, a.pts, a.avg == null ? null : Math.round(a.avg)])) + edit;
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || vdrag.current) return;
+    if (!areaLayer.current) areaLayer.current = L.layerGroup().addTo(m);
+    const g = areaLayer.current;
+    g.clearLayers();
+    areaStats.forEach(a => {
+      const col = a.avg == null ? "#5cbc7a" : rgb(a.avg);
+      const poly = L.polygon(a.pts, { color: "#7dffa8", weight: 2.5, fillColor: col, fillOpacity: a.avg == null ? 0.1 : 0.28, interactive: false }).addTo(g);
+      L.marker(centroid(a.pts), { interactive: false, icon: L.divIcon({ className: "garea-wrap", iconSize: [0, 0],
+        html: `<div class="garea"><b>${esc(a.name)}</b>${a.avg == null ? "" : `<span style="--c:${col}">${Math.round(a.avg)}%</span>`}</div>` }) }).addTo(g);
+      if (edit) a.pts.forEach((pt, i) => {
+        const h = L.marker(pt, { draggable: true, icon: L.divIcon({ className: "gvert-wrap", html: '<div class="gvert"></div>', iconSize: [0, 0] }) }).addTo(g);
+        const moved = () => a.pts.map((q, k) => (k === i ? [h.getLatLng().lat, h.getLatLng().lng] : q));
+        h.on("dragstart", () => { vdrag.current = true; });
+        h.on("drag", () => poly.setLatLngs(moved()));
+        h.on("dragend", () => {
+          vdrag.current = false;
+          const pts = moved();
+          save({ ...layoutRef.current, areas: layoutRef.current.areas.map(x => (x.id === a.id ? { ...x, pts } : x)) });
+        });
+      });
+    });
+  }, [areaKey, loaded]);
+
+  // the outline you are drawing right now
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    if (!drawLayer.current) drawLayer.current = L.layerGroup().addTo(m);
+    const g = drawLayer.current;
+    g.clearLayers();
+    if (!dpts.length) return;
+    L.polyline(dpts, { color: "#ffffff", weight: 2, dashArray: "6 6", interactive: false }).addTo(g);
+    dpts.forEach((pt, i) => L.circleMarker(pt, { radius: i === 0 ? 8 : 5, color: "#7dffa8", fillColor: "#fff", fillOpacity: 1, weight: 3, interactive: false }).addTo(g));
+  }, [dpts]);
+
+  const finish = () => {
+    if (dpts.length < 3) { setErr("Click at least 3 points around the area"); return; }
+    const name = `Plot ${LETTERS[layout.areas.length % 26]}`;
+    save({ ...layout, areas: [...layout.areas, { id: Date.now().toString(36), name, pts: dpts }] });
+    setDrawing(false); setDpts([]); setErr("");
+  };
+  finishRef.current = finish;
+  const cancelDraw = () => { setDrawing(false); setDpts([]); setErr(""); };
+  const rename = (id, name) => setLayout(l => ({ ...l, areas: l.areas.map(a => (a.id === id ? { ...a, name } : a)) }));
+  const removeArea = id => save({ ...layout, areas: layout.areas.filter(a => a.id !== id) });
+
   const toggleEdit = () => {
     const m = mapRef.current;
     if (!edit) {
@@ -149,7 +235,8 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
       setEdit(true);
     } else {
       const c = m.getCenter();
-      save({ center: [c.lat, c.lng], zoom: m.getZoom(), pos: layoutRef.current.pos });
+      cancelDraw();
+      save({ ...layoutRef.current, center: [c.lat, c.lng], zoom: m.getZoom() });
       setEdit(false);
     }
   };
@@ -177,7 +264,15 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
         </div>
         <div className="gmap-tools">
           <button className={`rtab${zones ? " active" : ""}`} onClick={() => setZones(z => !z)}>Moisture zones</button>
-          <button className={`rtab${edit ? " active" : ""}`} onClick={toggleEdit}>{edit ? "✓ Save layout" : "✥ Place sensors"}</button>
+          {edit && !drawing && <button className="rtab" onClick={() => { setDrawing(true); setDpts([]); setErr(""); }}>▢ Draw area</button>}
+          {edit && drawing && (
+            <>
+              <button className="rtab active" onClick={finish}>✓ Finish area</button>
+              <button className="rtab" onClick={() => setDpts(p => p.slice(0, -1))}>↶ Undo point</button>
+              <button className="rtab" onClick={cancelDraw}>✕ Cancel</button>
+            </>
+          )}
+          <button className={`rtab${edit ? " active" : ""}`} onClick={toggleEdit}>{edit ? "✓ Save layout" : "✥ Edit layout"}</button>
         </div>
       </div>
 
@@ -190,12 +285,13 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
       )}
 
       <div className="gmap-body">
-        <div className={`gmap-wrap${edit ? " editing" : ""}`}>
+        <div className={`gmap-wrap${edit ? " editing" : ""}${drawing ? " drawing" : ""}`}>
           <div ref={boxRef} className="gmap" />
           {(edit || !layout.center) && loaded && (
             <div className="gmap-banner">
-              {edit ? "✥ Zoom in on your garden, then drag each pin to where that sensor really is. Press “Save layout” when done."
-                    : "Press “Place sensors”, find your garden on the map and drag the pins onto it."}
+              {drawing ? `Click each corner of the area (${dpts.length} so far). Click the first point or press “Finish area” to close it.`
+                : edit ? "1 · Zoom to your garden  2 · “Draw area” to outline each bed or plot  3 · Drag the pins into place  4 · “Save layout”"
+                : "Press “Edit layout”, find your garden on the map, outline your plots and drag the pins onto them."}
             </div>
           )}
           {placed.length === 0 && <div className="gmap-empty">Waiting for the first sensor to report…</div>}
@@ -207,6 +303,21 @@ export default function GardenMap({ sensors, now, offlineAfter, garden }) {
             <b>{garden == null ? "–" : garden.toFixed(0)}<em>{garden == null ? "" : "%"}</em></b>
             <span>{garden == null ? "no sensors online" : `${status(garden)} · ${live.length} of ${placed.length} sensors online`}</span>
           </div>
+          {areaStats.length > 0 && <div className="gside-title">Areas</div>}
+          {areaStats.map(a => (
+            <div key={a.id} className="grow area" style={{ "--c": a.avg == null ? "#7dffa8" : rgb(a.avg) }}>
+              <div className="grow-top">
+                <i />
+                {edit
+                  ? <input className="gname" value={a.name} onChange={e => rename(a.id, e.target.value)} onBlur={() => save(layoutRef.current)} />
+                  : <b>{a.name}</b>}
+                <em>{a.avg == null ? "no sensor inside" : `${status(a.avg)} · ${a.n} sensor${a.n > 1 ? "s" : ""}`}</em>
+                {edit ? <button className="gdel" onClick={() => removeArea(a.id)} title="Delete area">✕</button>
+                      : <strong>{a.avg == null ? "–" : `${a.avg.toFixed(0)}%`}</strong>}
+              </div>
+            </div>
+          ))}
+          {placed.length > 0 && <div className="gside-title">Sensors</div>}
           {placed.map(s => (
             <div key={s.id} className={`grow${s.online ? "" : " off"}`} style={{ "--c": s.online ? rgb(s.moisture) : "#6b6b6b" }}>
               <div className="grow-top">
