@@ -65,6 +65,7 @@ export default function App() {
   const [menu,    setMenu]    = useState(false);
   const pickView = id => { setView(id); setMenu(false); localStorage.setItem("fs-view", id); };
   const [arMode,  setArMode]  = useState(false);
+  const [page,    setPage]    = useState("dash");   // "dash" | "map"
   const esRef       = useRef(null);
 
   // tick every second so "ago" text and online/offline status update live
@@ -202,11 +203,8 @@ export default function App() {
         <nav className="sidebar">
           <button className={`si vis${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Visuals">◐<em>Visuals</em></button>
           <div className="sep" />
-          <div className="si">⌂</div>
-          <div className="si active">⊟</div>
-          <div className="si">▸</div>
-          <div className="si">≡</div>
-          <div className="si">···</div>
+          <button className={`si vis${page === "dash" ? " active" : ""}`} onClick={() => setPage("dash")} title="Dashboard">⊟<em>Dashboard</em></button>
+          <button className={`si vis${page === "map" ? " active" : ""}`} onClick={() => setPage("map")} title="Garden map setup">🗺<em>Map</em></button>
           <div className="si-bottom">
             <div className="si">✉</div>
             <div className="si">⚙</div>
@@ -254,7 +252,11 @@ export default function App() {
             </div>
           )}
 
-          {view === "holo" ? (
+          {page === "map" ? (
+            <div className="content">
+              <GardenMap full sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
+            </div>
+          ) : view === "holo" ? (
             <HoloView latest={latest} history={mainHistory}online={online} now={now} />
           ) : (
           <div className="content">
@@ -363,7 +365,7 @@ export default function App() {
               </div>
             </div>
 
-            <GardenMap sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
+            <GardenMap sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} onSetup={() => setPage("map")} />
 
             {/* Device grid */}
             <div className="grid">

@@ -433,7 +433,7 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 .gmap-wrap.drawing .gmap { cursor: crosshair; }
 .gmap .leaflet-overlay-pane path { filter: drop-shadow(0 0 4px rgba(125,255,168,0.8)); }
 .garea-wrap, .gvert-wrap { background: none; border: 0; }
-.garea { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 8px; background: rgba(10,20,12,0.82); border: 1px solid #7dffa8; color: #fff; font-size: 12px; white-space: nowrap; }
+.garea { position: absolute; left: 0; top: 0; transform: translate(-50%, 10px); display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 8px; background: rgba(10,20,12,0.82); border: 1px solid #7dffa8; color: #fff; font-size: 12px; white-space: nowrap; }
 .garea span { color: var(--c); font-weight: 800; }
 .gvert { position: absolute; left: 0; top: 0; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%; background: #fff; border: 3px solid #7dffa8; cursor: move; box-shadow: 0 0 6px rgba(0,0,0,.6); }
 .gside-title { font-size: 10px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
@@ -444,3 +444,28 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 .gmap .leaflet-control-layers { background: rgba(20,15,8,0.9); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 11px; }
 .gmap .leaflet-control-layers-expanded { padding: 6px 10px; }
 @media (max-width: 800px) { .gmap .leaflet-control-layers { max-width: 150px; } }
+
+/* ---- Garden map setup page ---- */
+.gpage { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 900px) { .gpage { grid-template-columns: 1fr; } .gpage .gmap-wrap { order: -1; } }
+.gpanel { padding: 16px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 110px); overflow-y: auto; position: sticky; top: 0; }
+@media (max-width: 900px) { .gpanel { position: static; max-height: none; } }
+.gpanel-head { display: flex; justify-content: space-between; align-items: center; }
+.gsaved { font-size: 11px; color: var(--green); }
+.gstep { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.gstep:first-of-type { border-top: 0; padding-top: 0; }
+.gstep-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.gstep-title span { width: 20px; height: 20px; border-radius: 50%; background: var(--amber); color: #14100a; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
+.ghelp { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.gbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.gbtns .rtab, .gpage .rtab { cursor: pointer; }
+.gpage .gfind { margin: 0; }
+.gpage .gfind input { min-width: 0; }
+.gmap-wrap.big .gmap { aspect-ratio: auto; height: calc(100vh - 110px); min-height: 520px; }
+.gplace { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+.gplace span { flex: 1; min-width: 100px; }
+.gbtn { font-family: inherit; font-size: 11px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: var(--text); cursor: pointer; }
+.gbtn:hover { background: rgba(255,255,255,0.12); }
+.gbtn.on { background: var(--amber); color: #14100a; border-color: var(--amber); font-weight: 700; }
+.grow.picking { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+.gmap-wrap.drawing .gmap { cursor: crosshair; }
