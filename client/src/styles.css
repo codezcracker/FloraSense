@@ -469,3 +469,11 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 .gbtn.on { background: var(--amber); color: #14100a; border-color: var(--amber); font-weight: 700; }
 .grow.picking { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
 .gmap-wrap.drawing .gmap { cursor: crosshair; }
+
+.hero.part { --state: var(--amber); }
+.hero.part .radar i { border-style: dashed; }
+.devchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.devchip { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid var(--border); font-size: 12px; }
+.devchip i { width: 8px; height: 8px; border-radius: 50%; background: #e05555; flex: none; }
+.devchip.on i { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.devchip small { color: var(--muted); font-size: 11px; }

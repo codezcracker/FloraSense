@@ -119,6 +119,19 @@ export default function App() {
     for (const r of history) if (r.moisture != null) byDevice[r.device] = r;
     return Object.values(byDevice).map(r => ({ id: r.device, moisture: r.moisture, time: r.time }));
   }, [history]);
+  // every device that has ever reported, with its newest reading
+  const devices = useMemo(() => {
+    const by = {};
+    for (const r of history) {
+      const d = by[r.device] ?? (by[r.device] = { id: r.device, full: false });
+      if (r.ec != null) d.full = true;
+      d.time = r.time; d.moisture = r.moisture;
+    }
+    return Object.values(by).sort((a, b) => b.full - a.full || a.id.localeCompare(b.id));
+  }, [history]);
+  const devOnline = d => now - d.time < (d.full ? OFFLINE_AFTER : OFFLINE_AFTER * 2);
+  const onlineCount = devices.filter(devOnline).length;
+  const allOnline = devices.length > 0 && onlineCount === devices.length;
   const liveSensors = sensors.filter(s => now - s.time < OFFLINE_AFTER * 2);
   const garden = liveSensors.length
     ? liveSensors.reduce((a, s) => a + s.moisture, 0) / liveSensors.length : null;
@@ -153,7 +166,7 @@ export default function App() {
   } : null;
   const band = OK_RANGE[metric];
   const lastPoint = latest && latest[metric] != null ? { x: latest.time, y: latest[metric] } : null
-  const state = online ? "on" : latest ? "off" : "wait";
+  const state = allOnline ? "on" : onlineCount > 0 ? "part" : devices.length ? "off" : "wait";
 
   const recent = mainHistory.filter(r => r.time >= now - SPARK_MS && r[metric] != null);
   // window grows with the data, from 60 s up to 5 min, so a young graph isn't a sliver
@@ -175,6 +188,7 @@ export default function App() {
   }
 
   const badgeClass = online ? " on" : latest ? " off" : "";
+  const topClass = onlineCount > 0 ? " on" : devices.length ? " off" : "";
 
   const healthy = h.label.startsWith("Healthy");
   const arData = {
@@ -226,9 +240,9 @@ export default function App() {
               <button className="ar-btn" onClick={() => setArMode(true)} title="Open AR View">
                 <span>📷</span> AR View
               </button>
-              <div className={`badge${badgeClass}`}>
+              <div className={`badge${topClass}`}>
                 <div className="bdot" />
-                {online ? "Live" : latest ? "Disconnected" : ready ? "Waiting…" : "Connecting…"}
+                {onlineCount > 0 ? "Live" : devices.length ? "Disconnected" : ready ? "Waiting…" : "Connecting…"}
               </div>
             </div>
           </div>
@@ -265,18 +279,26 @@ export default function App() {
             <div className={`hero glass ${state}`}>
               <div className="radar">
                 <i /><i /><i />
-                {online && <u className="radar-ping" />}
+                {onlineCount > 0 && <u className="radar-ping" />}
                 <div className="radar-core">📡</div>
               </div>
               <div className="hero-main">
-                <div className="hero-label">ESP32 Sensor · {latest?.device ?? "soil-1"}</div>
+                <div className="hero-label">Devices · {devices.length} connected</div>
                 <div className="hero-status">
-                  {online ? "Online" : latest ? "Offline" : ready ? "Waiting for device…" : "Connecting…"}
+                  {devices.length === 0 ? (ready ? "Waiting for devices…" : "Connecting…")
+                    : allOnline ? "All online" : onlineCount > 0 ? `${onlineCount} of ${devices.length} online` : "All offline"}
                 </div>
-                <div className="hero-sub">
-                  {!latest ? "No data received yet"
-                    : online ? `Live data every 2 seconds · last ${ago(age)}`
-                    : `Lost signal ${ago(age)} · check power and WiFi`}
+                <div className="devchips">
+                  {devices.map(d => {
+                    const on = devOnline(d);
+                    return (
+                      <div key={d.id} className={`devchip${on ? " on" : ""}`}>
+                        <i />
+                        <b>{d.id}</b>
+                        <small>{d.full ? "full sensor" : "moisture"} · {on ? "live" : ago(now - d.time)}</small>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               <div className="spark">
@@ -364,8 +386,6 @@ export default function App() {
                 </div>
               </div>
             </div>
-
-            <GardenMap sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} onSetup={() => setPage("map")} />
 
             {/* Device grid */}
             <div className="grid">
