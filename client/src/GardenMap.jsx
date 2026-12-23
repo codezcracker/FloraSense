@@ -68,9 +68,17 @@ function pinHtml(s) {
   const num = s.online ? `${Math.round(s.moisture)}<small>%</small>` : "–";
   return `<div class="gpin${s.online ? "" : " off"}" style="--c:${c}"><b>${num}</b><span>${esc(s.id)}</span></div>`;
 }
+function tipHtml(s, now) {
+  const row = (k, v) => `<div><i></i>${k}: <b>${v}</b></div>`;
+  return `<div class="gtip-in"><div class="gtip-h"><u class="${s.online ? "on" : ""}"></u>${esc(s.id)}</div>`
+    + row("Moisture", s.online ? `${Math.round(s.moisture)}% · ${status(s.moisture)}` : "–")
+    + (s.temp != null ? row("Temp", `${s.temp.toFixed(1)}°C`) : "")
+    + (s.ph != null ? row("pH", s.ph.toFixed(1)) : "")
+    + row("Status", s.online ? "Live" : `Offline · ${ago(now - s.time)}`) + "</div>";
+}
 
 // full = the dedicated Garden Map page (set up area + sensors); otherwise a read-only card
-export default function GardenMap({ sensors, now, offlineAfter, garden, full = false, onSetup }) {
+export default function GardenMap({ sensors, now, offlineAfter, garden, full = false, compact = false, onSetup }) {
   const [layout, setLayout] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [zones, setZones] = useState(true);
@@ -183,7 +191,7 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
   };
 
   // ---- sensor pins and moisture zones ----
-  const key = placed.map(s => `${s.id}:${s.online}:${Math.round(s.moisture)}`).join("|") + `|${full}|${zones}|${JSON.stringify(layout.pos)}`;
+  const key = placed.map(s => `${s.id}:${s.online}:${Math.round(s.moisture)}:${s.temp?.toFixed(1)}:${s.ph?.toFixed(1)}`).join("|") + `|${full}|${zones}|${JSON.stringify(layout.pos)}`;
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return;
@@ -204,11 +212,13 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
           const ll = marker.getLatLng();
           save({ ...layoutRef.current, pos: { ...layoutRef.current.pos, [s.id]: { lat: ll.lat, lng: ll.lng } } });
         });
+        marker.bindTooltip("", { direction: "top", offset: [0, -40], className: "gtip", opacity: 1 });
         e = marks.current[s.id] = { marker, circle: null, html: "" };
       }
       if (dragging.current !== s.id) e.marker.setLatLng([p.lat, p.lng]);
       const html = pinHtml(s);
       if (html !== e.html && dragging.current !== s.id) { e.marker.setIcon(L.divIcon({ className: "gpin-wrap", html, iconSize: [0, 0] })); e.html = html; }
+      e.marker.setTooltipContent(tipHtml(s, now));
       full ? e.marker.dragging.enable() : e.marker.dragging.disable();
 
       if (zones && s.online) {
@@ -388,6 +398,9 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
       {placed.length === 0 && <div className="gmap-empty">Waiting for the first sensor to report…</div>}
     </div>
   );
+
+  // ---------- just the map (dashboard card) ----------
+  if (compact) return mapBox;
 
   // ---------- dedicated page ----------
   if (full) {

@@ -1,40 +1,39 @@
-import { useEffect, useState, useRef, useMemo, lazy, Suspense } from "react";
-import {
-  AreaChart, Area, XAxis, YAxis, Tooltip,
-  CartesianGrid, ResponsiveContainer, ReferenceArea, ReferenceDot,
-} from "recharts";
+import { useEffect, useState, useMemo, lazy, Suspense } from "react";
 
 import HoloView from "./HoloView.jsx";
 import GardenMap from "./GardenMap.jsx";
 import SensorsPage from "./SensorsPage.jsx";
-import { METRICS, WINDOWS, GAP_MS, ago, fmt } from "./metrics.js";
+import Dashboard, { AlertList } from "./Dashboard.jsx";
+import Icon from "./icons.jsx";
+import { ago } from "./metrics.js";
+import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather } from "./garden.js";
 
 const ARView = lazy(() => import("./ARView.jsx"));
 
 // Add a new design here and it shows up in the Visuals menu
 const DESIGNS = [
-  { id: "classic", name: "Classic Dashboard", desc: "Glass cards and live charts" },
-  { id: "holo",    name: "Holo HUD",          desc: "Sci-fi bio-scanner, Jarvis style" },
+  { id: "classic", name: "Garden Dashboard", desc: "Plant view, map and live analytics" },
+  { id: "holo",    name: "Holo HUD",         desc: "Sci-fi bio-scanner, Jarvis style" },
 ];
-
-const MAX_HISTORY    = 2000;
-const SPARK_W = 340, SPARK_H = 50, SPARK_MS = 300000;
-const OK_RANGE = { ph: [5.5, 7.0], temp: [15, 32] };
-const OFFLINE_AFTER  = 8000; // 8 s — ESP32 sends every 2 s
+const PAGES = [
+  { id: "dash",    label: "Dashboard",  icon: "home" },
+  { id: "map",     label: "Garden Map", icon: "map" },
+  { id: "sensors", label: "Sensors",    icon: "sensor" },
+  { id: "alerts",  label: "Alerts",     icon: "bell" },
+];
+const MAX_HISTORY = 5000;
 
 function health(r) {
-  if (!r) return { label: "No data", color: "var(--muted)" };
-  if (r.ec === 0) return { label: "Dry / Check probes", color: "var(--amber)" };
-  if (r.ph >= 5.5 && r.ph <= 7.0 && r.temp >= 15 && r.temp <= 32)
-    return { label: "Healthy ✓", color: "var(--green)" };
-  return { label: "Needs attention", color: "var(--amber)" };
+  if (!r) return "No data";
+  if (r.ec === 0) return "Dry";
+  if (r.ph >= 5.5 && r.ph <= 7.0 && r.temp >= 15 && r.temp <= 32) return "Healthy";
+  return "Check";
 }
+function greeting(h) { return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; }
 
 export default function App() {
   const [history, setHistory] = useState([]);
   const [latest,  setLatest]  = useState(null);
-  const [metric,  setMetric]  = useState("ec");
-  const [win,     setWin]     = useState(300);
   const [now,     setNow]     = useState(Date.now());
   const [ready,   setReady]   = useState(false);
   const [view,    setView]    = useState(() => {
@@ -42,12 +41,16 @@ export default function App() {
     return DESIGNS.some(d => d.id === saved) ? saved : "classic";
   });
   const [menu,    setMenu]    = useState(false);
-  const pickView = id => { setView(id); setMenu(false); localStorage.setItem("fs-view", id); };
+  const pickView = id => { setView(id); setMenu(false); setPage("dash"); localStorage.setItem("fs-view", id); };
   const [arMode,  setArMode]  = useState(false);
-  const [page,    setPage]    = useState("dash");   // "dash" | "sensors" | "map"
+  // page lives in the URL (#sensors, #map…) so it survives a refresh and can be bookmarked
+  const fromHash = () => { const h = location.hash.slice(1); return PAGES.some(p => p.id === h) ? h : "dash"; };
+  const [page,    setPageState] = useState(fromHash);
+  const setPage = id => { setPageState(id); history.replaceState(null, "", id === "dash" ? location.pathname : `#${id}`); };
+  useEffect(() => { const f = () => setPageState(fromHash()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const [picked,  setPicked]  = useState(null);     // sensor open on the Sensors page
   const openSensor = id => { setPicked(id); setPage("sensors"); };
-  const esRef       = useRef(null);
+  const weather = useWeather();
 
   // tick every second so "ago" text and online/offline status update live
   useEffect(() => {
@@ -55,11 +58,9 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  // SSE connection — real-time push from server the moment ESP32 posts
+  // SSE connection — real-time push from server the moment a sensor posts
   useEffect(() => {
     const es = new EventSource("/api/stream");
-    esRef.current = es;
-
     es.onopen = () => setReady(true);
     es.onmessage = (e) => {
       try {
@@ -72,7 +73,6 @@ export default function App() {
         });
       } catch {}
     };
-
     return () => es.close();
   }, []);
 
@@ -92,13 +92,13 @@ export default function App() {
       .finally(() => setReady(true));
   }, []);
 
-  // readings from the main (full) sensor only; moisture nodes have their own dots on the map
+  // readings from the main (full) sensor only
   const mainHistory = useMemo(() => history.filter(r => r.ec != null), [history]);
-  // newest reading of every device that reports moisture
+  // newest reading of every device that reports moisture (temp/pH too for the main one)
   const sensors = useMemo(() => {
-    const byDevice = {};
-    for (const r of history) if (r.moisture != null) byDevice[r.device] = r;
-    return Object.values(byDevice).map(r => ({ id: r.device, moisture: r.moisture, time: r.time }));
+    const by = {};
+    for (const r of history) if (r.moisture != null) by[r.device] = r;
+    return Object.values(by).map(r => ({ id: r.device, moisture: r.moisture, time: r.time, temp: r.temp, ph: r.ph }));
   }, [history]);
   // every device that has ever reported, with its newest reading
   const devices = useMemo(() => {
@@ -110,78 +110,28 @@ export default function App() {
     }
     return Object.values(by).sort((a, b) => b.full - a.full || a.id.localeCompare(b.id));
   }, [history]);
-  const devOnline = d => now - d.time < (d.full ? OFFLINE_AFTER : OFFLINE_AFTER * 2);
+  const devOnline = devOnlineAt(now);
   const onlineCount = devices.filter(devOnline).length;
-  const allOnline = devices.length > 0 && onlineCount === devices.length;
   const liveSensors = sensors.filter(s => now - s.time < OFFLINE_AFTER * 2);
   const garden = liveSensors.length
     ? liveSensors.reduce((a, s) => a + s.moisture, 0) / liveSensors.length : null;
+  const alerts = computeAlerts(devices, latest, devOnline, now);
+  const crit = alerts.filter(a => a.sev === "critical").length;
 
-  const h      = health(latest);
   const age    = latest ? now - latest.time : null;
   const online = latest != null && age < OFFLINE_AFTER;
   const dry    = latest && latest.ec === 0;
-
-  function v(key, digits = 0) {
+  const v = (key, digits = 0) => {
     if (!latest || latest[key] == null) return "–";
     if (dry && ["ph", "n", "p", "k", "salinity", "tds"].includes(key)) return "–";
     return latest[key].toFixed(digits);
-  }
-
-  const sel       = METRICS.find(m => m.key === metric);
-  const from = now - win * 1000;
-  const chartData = [];
-  const values = [];
-  mainHistory.forEach(r => {
-    if (r.time < from || r[metric] == null) return;
-    const prev = chartData[chartData.length - 1];
-    if (prev && r.time - prev.time > GAP_MS) chartData.push({ time: prev.time + 1, value: null });
-    chartData.push({ time: r.time, value: r[metric] });
-    values.push(r[metric]);
-  });
-  const stat = values.length ? {
-    min: Math.min(...values),
-    max: Math.max(...values),
-    avg: values.reduce((a, b) => a + b, 0) / values.length,
-    change: values[values.length - 1] - values[0],
-  } : null;
-  const band = OK_RANGE[metric];
-  const lastPoint = latest && latest[metric] != null ? { x: latest.time, y: latest[metric] } : null
-  const state = allOnline ? "on" : onlineCount > 0 ? "part" : devices.length ? "off" : "wait";
-
-  const recent = mainHistory.filter(r => r.time >= now - SPARK_MS && r[metric] != null);
-  // window grows with the data, from 60 s up to 5 min, so a young graph isn't a sliver
-  const sparkSpan = Math.min(SPARK_MS, Math.max(60000, recent.length ? now - recent[0].time : 0));
-  const sparkFrom = now - sparkSpan;
-  const sparkPts = recent.filter(r => r.time >= sparkFrom);
-  let spark = null;
-  if (sparkPts.length > 1) {
-    const vals = sparkPts.map(r => r[metric]);
-    const lo = Math.min(...vals), span = (Math.max(...vals) - lo) || 1;
-    const xy = sparkPts.map(r => [
-      ((r.time - sparkFrom) / sparkSpan) * SPARK_W,
-      SPARK_H - 5 - ((r[metric] - lo) / span) * (SPARK_H - 10),
-    ]);
-    spark = {
-      line: xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
-      startX: xy[0][0], endX: xy[xy.length - 1][0], endY: xy[xy.length - 1][1],
-    };
-  }
-
-  const badgeClass = online ? " on" : latest ? " off" : "";
-  const topClass = onlineCount > 0 ? " on" : devices.length ? " off" : "";
-
-  const healthy = h.label.startsWith("Healthy");
+  };
+  const hl = health(latest);
   const arData = {
-    online,
-    dry: Boolean(dry),
-    healthy,
+    online, dry: Boolean(dry), healthy: hl === "Healthy",
     values: {
-      health: !latest ? "–" : healthy ? "Healthy" : dry ? "Dry" : "Check",
-      temp: v("temp", 1),
-      moisture: v("moisture", 1),
-      ph: v("ph", 1),
-      ec: v("ec"),
+      health: !latest ? "–" : hl,
+      temp: v("temp", 1), moisture: v("moisture", 1), ph: v("ph", 1), ec: v("ec"),
       npk: `${v("n")} · ${v("p")} · ${v("k")}`,
       salts: `${v("tds")} · ${v("salinity")}`,
     },
@@ -189,43 +139,64 @@ export default function App() {
     healthColor: online ? "#5cbc7a" : "#e05555",
   };
 
+  const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+  const go = id => { setPage(id); setMenu(false); };
+
   return (
     <>
       <div className="bg" />
       <div className="shell">
 
-        {/* Sidebar */}
-        <nav className="sidebar">
-          <button className={`si vis${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Visuals">◐<em>Visuals</em></button>
-          <div className="sep" />
-          <button className={`si vis${page === "dash" ? " active" : ""}`} onClick={() => setPage("dash")} title="Dashboard">⊟<em>Dashboard</em></button>
-          <button className={`si vis${page === "sensors" ? " active" : ""}`} onClick={() => setPage("sensors")} title="All sensors">📡<em>Sensors</em></button>
-          <button className={`si vis${page === "map" ? " active" : ""}`} onClick={() => setPage("map")} title="Garden map setup">🗺<em>Map</em></button>
-          <div className="si-bottom">
-            <div className="si">✉</div>
-            <div className="si">⚙</div>
+        {/* round tool rail, like the reference */}
+        <nav className="rail">
+          <button className="rail-logo" onClick={() => go("dash")} title="FloraSense">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <path d="M24 42V20" stroke="#4c8b35" strokeWidth="3" strokeLinecap="round" />
+              <path d="M24 24C24 13 30 6 40 5c0 11-6 18-16 19z" fill="#7cc24a" />
+              <path d="M24 29C24 20 18 14 8 13c0 10 6 16 16 16z" fill="#4c9a35" />
+            </svg>
+          </button>
+          <div className="rail-mid">
+            {PAGES.map(p => (
+              <button key={p.id} className={`rail-btn${page === p.id ? " active" : ""}`} onClick={() => go(p.id)} title={p.label}>
+                <Icon name={p.icon} size={22} />
+                {p.id === "alerts" && alerts.length > 0 && <em className={crit ? "crit" : ""}>{alerts.length}</em>}
+              </button>
+            ))}
+          </div>
+          <div className="rail-bottom">
+            <button className={`rail-btn${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Visuals"><Icon name="layers" size={22} /></button>
+            <button className="rail-btn" onClick={() => setArMode(true)} title="AR View"><Icon name="camera" size={22} /></button>
           </div>
         </nav>
 
-        {/* Main scrollable area */}
         <div className="main">
-
-          {/* Topbar */}
           <div className="topbar">
-            <div className="brand">
-              <div className="brand-icon">🌿</div>
-              <span className="brand-name">FloraSense</span>
-              {latest && <span className="brand-sub">· {ago(age)}</span>}
+            <div className="tb-brand"><b>FloraSense</b><small>{greeting(new Date(now).getHours())}</small></div>
+            <div className="tb-pills">
+              {PAGES.map(p => (
+                <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => go(p.id)}>
+                  {page === p.id && <i />}{p.label}
+                  {p.id === "alerts" && alerts.length > 0 && <em className={crit ? "crit" : ""}>{alerts.length}</em>}
+                </button>
+              ))}
             </div>
             <div className="topbar-right">
-              <button className="ar-btn vis-top" onClick={() => setMenu(m => !m)}>◐ Visuals</button>
-              <button className="ar-btn" onClick={() => setArMode(true)} title="Open AR View">
-                <span>📷</span> AR View
+              {weather ? (
+                <div className="tb-weather">
+                  <span><Icon name={weather.day ? "sun" : "cloud"} size={22} className="sun" /><b>{Math.round(weather.temp)}°C</b><small>{weather.place}</small></span>
+                  <span><Icon name="drop" size={20} className="drop" /><b>{Math.round(weather.hum)}%</b><small>Humidity</small></span>
+                  <span className="hide-md"><Icon name="wind" size={20} className="wind" /><b>{Math.round(weather.wind)}</b><small>km/h</small></span>
+                </div>
+              ) : (
+                <button className="tb-weather hint" onClick={() => go("map")} title="Set your garden location on the map to see the weather">
+                  <span><Icon name="sun" size={22} className="sun" /><small>Set garden location<br />to see weather</small></span>
+                </button>
+              )}
+              <button className="tb-icon" onClick={() => go("alerts")} title="Alerts">
+                <Icon name="bell" size={22} />{alerts.length > 0 && <u className={crit ? "crit" : ""} />}
               </button>
-              <div className={`badge${topClass}`}>
-                <div className="bdot" />
-                {onlineCount > 0 ? "Live" : devices.length ? "Disconnected" : ready ? "Waiting…" : "Connecting…"}
-              </div>
+              <button className="tb-icon hide-sm" onClick={fullscreen} title="Full screen"><Icon name="expand" size={20} /></button>
             </div>
           </div>
 
@@ -255,320 +226,27 @@ export default function App() {
           ) : page === "sensors" ? (
             <SensorsPage history={history} devices={devices} devOnline={devOnline} now={now}
               selected={picked} onSelect={setPicked} />
+          ) : page === "alerts" ? (
+            <div className="content">
+              <div className="d-card glass alerts-page">
+                <div className="d-head">
+                  <Icon name="bell" className="d-head-ic" style={{ color: "#ff6b5b" }} />
+                  <span className="d-title">Alerts · {alerts.length}</span>
+                </div>
+                <AlertList alerts={alerts} now={now} />
+                <small className="alerts-note">Alerts are worked out live: a sensor going offline, moisture under 30% or over 85%,
+                  pH outside 5.5–7.0, soil temperature over 32°C or under 10°C, or EC dropping to zero.</small>
+              </div>
+            </div>
           ) : view === "holo" ? (
-            <HoloView latest={latest} history={mainHistory}online={online} now={now} />
+            <HoloView latest={latest} history={mainHistory} online={online} now={now} />
           ) : (
-          <div className="content">
-
-            {/* ESP32 status — most important thing on the page */}
-            <div className={`hero glass ${state}`}>
-              <div className="radar">
-                <i /><i /><i />
-                {onlineCount > 0 && <u className="radar-ping" />}
-                <div className="radar-core">📡</div>
-              </div>
-              <div className="hero-main">
-                <div className="hero-label">Devices · {devices.length} connected</div>
-                <div className="hero-status">
-                  {devices.length === 0 ? (ready ? "Waiting for devices…" : "Connecting…")
-                    : allOnline ? "All online" : onlineCount > 0 ? `${onlineCount} of ${devices.length} online` : "All offline"}
-                </div>
-                <div className="devchips">
-                  {devices.map(d => {
-                    const on = devOnline(d);
-                    return (
-                      <button key={d.id} className={`devchip${on ? " on" : ""}`} onClick={() => openSensor(d.id)} title="Open this sensor">
-                        <i />
-                        <b>{d.id}</b>
-                        <small>{d.full ? "full sensor" : "moisture"} · {on ? "live" : ago(now - d.time)}</small>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="spark">
-                <small>{sel.label} · last {sparkSpan >= SPARK_MS ? "5 min" : `${Math.round(sparkSpan / 1000)} s`}</small>
-                <svg viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} preserveAspectRatio="none">
-                  <defs>
-                    <linearGradient id="sparkfill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0" stopColor="currentColor" stopOpacity="0.4" />
-                      <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  {spark && (
-                    <>
-                      {online && <path d={`${spark.line} L${spark.endX},${SPARK_H} L${spark.startX},${SPARK_H}Z`} fill="url(#sparkfill)" />}
-                      <path d={spark.line} fill="none" stroke="currentColor" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-                      {!online && <line x1={spark.endX} y1={spark.endY} x2={SPARK_W} y2={spark.endY}
-                        stroke="currentColor" strokeWidth="2" strokeDasharray="4 5" opacity="0.6" vectorEffect="non-scaling-stroke" />}
-                    </>
-                  )}
-                </svg>
-                {!spark && <div className="spark-empty">no data in the last 5 min</div>}
-              </div>
-            </div>
-
-            {/* Stat row 1 */}
-            <div className="stat-row">
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--amber)" }}>🌡</div>
-                <div>
-                  <div className="stat-label">Temperature</div>
-                  <div className="stat-value">{v("temp", 1)}°C</div>
-                </div>
-              </div>
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--blue)" }}>💧</div>
-                <div>
-                  <div className="stat-label">Soil EC</div>
-                  <div className="stat-value">{v("ec")} <span style={{ fontSize: 10, color: "var(--muted)" }}>µS</span></div>
-                </div>
-              </div>
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--yellow)" }}>⚗</div>
-                <div>
-                  <div className="stat-label">pH</div>
-                  <div className="stat-value">{v("ph", 1)}</div>
-                </div>
-              </div>
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: h.color }}>🌱</div>
-                <div>
-                  <div className="stat-label">Health</div>
-                  <div className="stat-value" style={{ color: h.color, fontSize: 13 }}>{h.label}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Stat row 2 */}
-            <div className="stat-row">
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--blue)" }}>💦</div>
-                <div>
-                  <div className="stat-label">Garden moisture{liveSensors.length > 1 ? ` · ${liveSensors.length} sensors` : ""}</div>
-                  <div className="stat-value">{garden == null ? "–" : garden.toFixed(1)}%</div>
-                </div>
-              </div>
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--blue)" }}>🌊</div>
-                <div>
-                  <div className="stat-label">TDS</div>
-                  <div className="stat-value">{v("tds")} <span style={{ fontSize: 10, color: "var(--muted)" }}>mg/L</span></div>
-                </div>
-              </div>
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--green)" }}>🧂</div>
-                <div>
-                  <div className="stat-label">Salinity</div>
-                  <div className="stat-value">{v("salinity")} <span style={{ fontSize: 10, color: "var(--muted)" }}>mg/L</span></div>
-                </div>
-              </div>
-              <div className="stat-card glass">
-                <div className="stat-icon" style={{ color: "var(--amber)" }}>📡</div>
-                <div>
-                  <div className="stat-label">Readings</div>
-                  <div className="stat-value">{mainHistory.length}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Device grid */}
-            <div className="grid">
-
-              {/* Grow Environment — tall card */}
-              <div className="card card-tall glass">
-                <div className="card-head">
-                  <div className="card-title-row">
-                    <span className="card-icon">🌿</span>
-                    <span className="card-title">Grow Environment</span>
-                  </div>
-                  <div className={`badge${badgeClass}`} style={{ fontSize: 11, padding: "3px 8px" }}>
-                    <div className="bdot" style={{ width: 5, height: 5 }} />
-                    {online ? "Live" : latest ? "Disconnected" : "–"}
-                  </div>
-                </div>
-
-                <div className="env-row">
-                  <div className="env-cell">
-                    <div className="env-label">Temp</div>
-                    <div className="env-val" style={{ color: "var(--blue)" }}>{v("temp", 1)}°</div>
-                  </div>
-                  <div className="env-cell">
-                    <div className="env-label">pH</div>
-                    <div className="env-val" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
-                  </div>
-                  <div className="env-cell">
-                    <div className="env-label">EC</div>
-                    <div className="env-val" style={{ color: "var(--amber)", fontSize: 18 }}>{v("ec")}</div>
-                  </div>
-                </div>
-
-                <div className="npk">
-                  <div className="npk-pill">
-                    <div className="npk-label">Nitrogen</div>
-                    <div className="npk-val" style={{ color: "var(--green)" }}>{v("n")}</div>
-                  </div>
-                  <div className="npk-pill">
-                    <div className="npk-label">Phosphorus</div>
-                    <div className="npk-val" style={{ color: "#a78bfa" }}>{v("p")}</div>
-                  </div>
-                  <div className="npk-pill">
-                    <div className="npk-label">Potassium</div>
-                    <div className="npk-val" style={{ color: "var(--amber)" }}>{v("k")}</div>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 16, fontSize: 11, color: "var(--muted)" }}>
-                  🔌 ESP32 · Modbus RS485 · {latest ? fmt(latest.time) : "waiting…"}
-                </div>
-              </div>
-
-              {/* EC */}
-              <div className="card glass">
-                <div className="card-head" style={{ marginBottom: 8 }}>
-                  <div />
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: dry ? "var(--amber)" : "var(--green)" }} />
-                </div>
-                <span className="dev-icon" style={{ color: "var(--blue)" }}>💧</span>
-                <div className="card-title" style={{ marginBottom: 4 }}>Soil EC</div>
-                <div className="dev-status" style={{ color: dry ? "var(--amber)" : "var(--blue)" }}>{v("ec")} µS/cm</div>
-                <div className="dev-sub">{dry ? "Probes may be dry" : "Conductivity"}</div>
-              </div>
-
-              {/* pH */}
-              <div className="card glass">
-                <div className="card-head" style={{ marginBottom: 8 }}>
-                  <div />
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--yellow)" }} />
-                </div>
-                <span className="dev-icon" style={{ color: "var(--yellow)" }}>⚗</span>
-                <div className="card-title" style={{ marginBottom: 4 }}>pH Level</div>
-                <div className="dev-status" style={{ color: "var(--yellow)" }}>{v("ph", 1)}</div>
-                <div className="dev-sub">
-                  {!latest ? "–" : latest.ph < 5.5 ? "Too acidic" : latest.ph > 7.0 ? "Too alkaline" : "Optimal 5.5–7.0"}
-                </div>
-              </div>
-
-              {/* TDS */}
-              <div className="card glass">
-                <div className="card-head">
-                  <div className="card-title-row">
-                    <span className="card-icon">🌊</span>
-                    <span className="card-title">TDS</span>
-                  </div>
-                </div>
-                <div className="dev-status" style={{ color: "var(--blue)" }}>{v("tds")} mg/L</div>
-                <div className="dev-sub">Total dissolved solids</div>
-              </div>
-
-              {/* Salinity */}
-              <div className="card glass">
-                <div className="card-head">
-                  <div className="card-title-row">
-                    <span className="card-icon" style={{ color: "var(--green)" }}>🧂</span>
-                    <span className="card-title">Salinity</span>
-                  </div>
-                </div>
-                <div className="dev-status" style={{ color: "var(--green)" }}>{v("salinity")} mg/L</div>
-                <div className="dev-sub">Soil salt content</div>
-              </div>
-
-
-            </div>
-
-            {/* Chart */}
-            <div className="chart-card glass">
-              <div className="chart-head">
-                <div>
-                  <div className="chart-title">
-                    {sel.label}{sel.unit ? ` (${sel.unit})` : ""}
-                    {online && <span className="live-tag"><i />LIVE</span>}
-                  </div>
-                  <div className="metric-tabs">
-                    {METRICS.map(m => (
-                      <button
-                        key={m.key}
-                        className={`mtab${metric === m.key ? " active" : ""}`}
-                        style={metric === m.key ? { background: `${m.color}22`, borderColor: m.color, color: m.color } : {}}
-                        onClick={() => setMetric(m.key)}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="range-tabs">
-                  {WINDOWS.map(([label, sec]) => (
-                    <button key={sec} className={`rtab${win === sec ? " active" : ""}`} onClick={() => setWin(sec)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="chart-stats">
-                {[
-                  ["Now", latest?.[metric]],
-                  ["Min", stat?.min],
-                  ["Average", stat?.avg],
-                  ["Max", stat?.max],
-                  ["Change", stat?.change],
-                ].map(([label, val]) => (
-                  <div key={label} className="chart-stat">
-                    <span>{label}</span>
-                    <b style={label === "Now" ? { color: sel.color } : {}}>
-                      {val == null ? "–" : `${label === "Change" && val > 0 ? "+" : ""}${val.toFixed(sel.digits)}`}
-                    </b>
-                  </div>
-                ))}
-              </div>
-
-              <div className="chart-wrap">
-                {chartData.length === 0 ? (
-                  <div style={{ textAlign: "center", paddingTop: 110, color: "var(--muted)", fontSize: 13 }}>
-                    {latest ? "No readings in this time range" : "Waiting for first reading from ESP32…"}
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData} margin={{ top: 8, right: 14, bottom: 0, left: 0 }}>
-                      <defs>
-                        <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor={sel.color} stopOpacity={0.4} />
-                          <stop offset="100%" stopColor={sel.color} stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                      <XAxis dataKey="time" type="number" scale="time" domain={[from, now]} allowDataOverflow
-                        tickCount={6} tickFormatter={fmt}
-                        stroke="rgba(255,255,255,0.15)" tick={{ fontSize: 10, fill: "var(--muted)" }} />
-                      <YAxis stroke="rgba(255,255,255,0.15)" tick={{ fontSize: 10, fill: "var(--muted)" }}
-                        width={44} domain={["auto", "auto"]} tickFormatter={v => Number(v).toFixed(sel.digits)} />
-                      {band && (
-                        <ReferenceArea y1={band[0]} y2={band[1]} fill="#5cbc7a" fillOpacity={0.08}
-                          stroke="#5cbc7a" strokeOpacity={0.25} strokeDasharray="4 4" ifOverflow="visible"
-                          label={{ value: "ideal range", position: "insideTopRight", fill: "#5cbc7a", fontSize: 10 }} />
-                      )}
-                      <Tooltip
-                        labelFormatter={fmt}
-                        formatter={val => [`${Number(val).toFixed(sel.digits)} ${sel.unit}`, sel.label]}
-                        contentStyle={{ background: "rgba(20,15,8,0.95)", border: "1px solid rgba(255,220,160,0.2)", borderRadius: 10, color: "#f0ede8", fontSize: 12 }}
-                      />
-                      <Area type="monotone" dataKey="value" stroke={sel.color} strokeWidth={2.5}
-                        fill="url(#fill)" dot={false} connectNulls={false} isAnimationActive={false}
-                        activeDot={{ r: 5, strokeWidth: 0, fill: sel.color }} />
-                      {lastPoint && online && (
-                        <ReferenceDot x={lastPoint.x} y={lastPoint.y} r={5} fill={sel.color}
-                          stroke="#fff" strokeWidth={2} ifOverflow="hidden" />
-                      )}
-                    </AreaChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </div>
-
-          </div>
+            <Dashboard history={history} devices={devices} devOnline={devOnline} latest={latest}
+              sensors={sensors} garden={garden} alerts={alerts} now={now}
+              onOpenSensor={openSensor} onPage={go} />
           )}
         </div>
+
       </div>
     </>
   );
