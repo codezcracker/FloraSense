@@ -283,3 +283,14 @@ body.track .rail-btn:hover, body.track .tb-icon:hover { border-color: rgba(62,22
 .wbar > button { color: #3ee07f; }
 .t-count.plain { color: #fff; background: #2a2f35; }
 .vis-thumb.t-pulse { background: radial-gradient(circle, #0a0c0e 0 9px, #1a9bf0 10px 13px, #1a1d21 14px); border: 1px solid #2a2f35; }
+
+/* ---------- ring styles ---------- */
+.t-ring-styles { grid-column: 1 / -1; margin: -8px 0 8px; }
+.t-ring.k-gradient .t-ring-box b { font-weight: 500; }
+.t-ring.k-gradient .t-ring-box em { font-weight: 500; }
+.t-split { flex-direction: column; gap: 4px; }
+.t-split b { font-size: clamp(24px, 2.4vw, 34px) !important; line-height: 1; }
+.t-split i { width: 34%; height: 1px; background: #3a4048; }
+.t-split small { font-family: var(--num); font-size: 14px; font-weight: 600; color: var(--muted); }
+.t-ring.k-neon .t-ring-box b { text-shadow: 0 0 12px color-mix(in srgb, var(--rc) 70%, transparent); }
+.t-ring.k-outline .t-ring-box b, .t-ring.k-outline .t-ring-box em { color: var(--rc); }

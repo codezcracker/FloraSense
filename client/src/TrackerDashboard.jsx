@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, LabelList, CartesianGrid } from "recharts";
 import GardenMap from "./GardenMap.jsx";
 import ParticleOrb, { ORB_STYLES } from "./ParticleOrb.jsx";
@@ -24,22 +24,92 @@ const hms = ms => {
 };
 
 // ---------- widgets ----------
-function Ring({ pct, color, value, unit, label, onClick }) {
-  // segmented 270° meter with a gap at the bottom
+export const RING_STYLES = [
+  { id: "segments", label: "Segments" },
+  { id: "gradient", label: "Gradient" },
+  { id: "split",    label: "Split" },
+  { id: "neon",     label: "Neon" },
+  { id: "sync",     label: "Sync" },
+  { id: "outline",  label: "Outline" },
+];
+
+// point on a circle around (60,60); 0° = top, clockwise
+const P = (deg, r) => [60 + r * Math.sin((deg * Math.PI) / 180), 60 - r * Math.cos((deg * Math.PI) / 180)];
+function arc(from, to, r) {
+  if (to - from >= 359.99) to = from + 359.99;
+  const [x1, y1] = P(from, r), [x2, y2] = P(to, r);
+  return `M${x1},${y1} A${r},${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2},${y2}`;
+}
+// fixed specks for the Sync style
+const SPECKS = Array.from({ length: 14 }, (_, i) => ({ a: (i * 137.5) % 360, r: 53 + ((i * 7) % 6), o: 0.25 + ((i * 13) % 5) / 10 }));
+
+function Ring({ kind = "segments", pct, color, value, unit, label, split, onClick }) {
   const p = Math.max(0, Math.min(100, pct ?? 0));
-  const N = 30, A0 = 225, SPAN = 270, R = 50, on = Math.round((p / 100) * N);
-  const seg = i => {
-    const a = ((A0 - (i / N) * SPAN) * Math.PI) / 180, b = ((A0 - ((i + 0.68) / N) * SPAN) * Math.PI) / 180;
-    return `M${60 + R * Math.cos(a)},${60 - R * Math.sin(a)} A${R},${R} 0 0 1 ${60 + R * Math.cos(b)},${60 - R * Math.sin(b)}`;
-  };
+  const id = useId().replace(/:/g, "");
+  const glow = (a, b) => ({ filter: `drop-shadow(0 0 ${a}px ${color}) drop-shadow(0 0 ${b}px ${color}88)` });
+  let body;
+
+  if (kind === "segments") {
+    // segmented 270° meter with a gap at the bottom
+    const N = 30, A0 = 225, SPAN = 270, R = 50, on = Math.round((p / 100) * N);
+    const seg = i => {
+      const a = ((A0 - (i / N) * SPAN) * Math.PI) / 180, b = ((A0 - ((i + 0.68) / N) * SPAN) * Math.PI) / 180;
+      return `M${60 + R * Math.cos(a)},${60 - R * Math.sin(a)} A${R},${R} 0 0 1 ${60 + R * Math.cos(b)},${60 - R * Math.sin(b)}`;
+    };
+    body = <>
+      <g>{Array.from({ length: N }, (_, i) => i >= on && <path key={i} d={seg(i)} className="t-ring-seg" stroke="#2b3036" />)}</g>
+      <g style={{ filter: `drop-shadow(0 0 4px ${color}66)` }}>{Array.from({ length: N }, (_, i) => i < on && <path key={i} d={seg(i)} className="t-ring-seg" stroke={color} />)}</g>
+    </>;
+  } else if (kind === "gradient") {
+    // raised centre disc, open arc fading from a light tint into the colour
+    body = <>
+      <defs>
+        <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity=".85" /><stop offset=".25" stopColor={color} stopOpacity=".7" /><stop offset="1" stopColor={color} />
+        </linearGradient>
+        <radialGradient id={`d${id}`} cx=".4" cy=".35" r=".75"><stop offset="0" stopColor="#2a2f35" /><stop offset="1" stopColor="#16191c" /></radialGradient>
+      </defs>
+      <circle cx="60" cy="60" r="57" fill="#1a1d21" />
+      <circle cx="60" cy="60" r="39" fill={`url(#d${id})`} style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,0.6))" }} />
+      {p > 0 && <path d={arc(0, (p / 100) * 360, 48)} stroke={`url(#g${id})`} strokeWidth="6" strokeLinecap="round" fill="none" />}
+    </>;
+  } else if (kind === "split") {
+    // thick arc on a grey track, value over max in the middle
+    body = <>
+      <circle cx="60" cy="60" r="50" fill="none" stroke="#2b3036" strokeWidth="8" />
+      {p > 0 && <path d={arc(0, (p / 100) * 360, 50)} stroke={color} strokeWidth="8" strokeLinecap="round" fill="none" />}
+    </>;
+  } else if (kind === "neon") {
+    // thin neon tube; the lit part glows hard
+    body = <>
+      <circle cx="60" cy="60" r="46" fill="none" stroke={color} strokeOpacity=".18" strokeWidth="2.5" />
+      {p > 0 && <path d={arc(0, (p / 100) * 360, 46)} stroke={color} strokeWidth="3" strokeLinecap="round" fill="none" style={glow(3, 10)} />}
+      {p > 0 && <path d={arc(0, (p / 100) * 360, 46)} stroke="#fff" strokeOpacity=".7" strokeWidth="1" strokeLinecap="round" fill="none" />}
+    </>;
+  } else if (kind === "sync") {
+    // glowing arc, dashed inner ring, floating specks
+    body = <>
+      {SPECKS.map((d, i) => { const [x, y] = P(d.a, d.r); return <circle key={i} cx={x} cy={y} r=".9" fill="#fff" opacity={d.o * 0.5} />; })}
+      <circle cx="60" cy="60" r="46" fill="none" stroke="#262a2f" strokeWidth="4" />
+      <circle cx="60" cy="60" r="37" fill="none" stroke="#3a4048" strokeWidth="3" strokeDasharray="4 5" />
+      {p > 0 && <path d={arc(0, (p / 100) * 360, 46)} stroke={color} strokeWidth="4" strokeLinecap="round" fill="none" style={glow(3, 8)} />}
+    </>;
+  } else {
+    // outline: tinted disc, thin clean arc, coloured number
+    body = <>
+      <circle cx="60" cy="60" r="54" fill={color} fillOpacity=".07" />
+      <circle cx="60" cy="60" r="44" fill="#14171a" style={{ filter: "drop-shadow(0 0 6px rgba(0,0,0,0.7))" }} />
+      {p > 0 && <path d={arc(0, (p / 100) * 360, 50)} stroke={color} strokeWidth="3.5" fill="none" />}
+    </>;
+  }
+
   return (
-    <button className="t-ring" onClick={onClick}>
+    <button className={`t-ring k-${kind}`} onClick={onClick} style={{ "--rc": color }}>
       <div className="t-ring-box">
-        <svg viewBox="0 0 120 120">
-          <g>{Array.from({ length: N }, (_, i) => i >= on && <path key={i} d={seg(i)} className="t-ring-seg" stroke="#2b3036" />)}</g>
-          <g style={{ filter: `drop-shadow(0 0 4px ${color}66)` }}>{Array.from({ length: N }, (_, i) => i < on && <path key={i} d={seg(i)} className="t-ring-seg" stroke={color} />)}</g>
-        </svg>
-        <div><b>{value}</b>{unit && <em>{unit}</em>}</div>
+        <svg viewBox="0 0 120 120">{body}</svg>
+        {kind === "split" && split
+          ? <div className="t-split"><b>{split[0]}</b><i /><small>{split[1]}</small></div>
+          : <div><b>{value}</b>{unit && <em>{unit}</em>}</div>}
       </div>
       <span>{label} <Icon name="chev" size={12} stroke={2.6} /></span>
     </button>
@@ -200,6 +270,11 @@ export default function TrackerDashboard({ variant = "track", history, devices, 
   const pulse = variant === "pulse";
   const R_ = pulse ? RingFull : Ring, Dev = pulse ? HatchDev : DevBar, Zone = pulse ? HatchZone : ZoneBar;
   const orbNow = pulse ? "sphere" : orbStyle;
+  const [ringStyle, setRingStyle] = useState(() => {
+    const s = new URLSearchParams(location.search).get("ring") || localStorage.getItem("fs-ring");
+    return RING_STYLES.some(o => o.id === s) ? s : "segments";
+  });
+  const pickRing = id => { setRingStyle(id); try { localStorage.setItem("fs-ring", id); } catch {} };
   const online = devices.filter(devOnline);
   const main = devices.find(d => d.full);
   const L = main && devOnline(main) ? latest : null;
@@ -264,9 +339,17 @@ export default function TrackerDashboard({ variant = "track", history, devices, 
 
       <div className="t-grid">
         <section className="t-card t-rings">
-          <R_ pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`} label="Online" onClick={() => onPage("sensors")} />
-          <R_ pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
-          <R_ pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
+          {!pulse && <div className="t-orb-styles t-ring-styles" role="tablist" aria-label="Ring style">
+            {RING_STYLES.map(o => (
+              <button key={o.id} role="tab" aria-selected={ringStyle === o.id} className={ringStyle === o.id ? "on" : ""} onClick={() => pickRing(o.id)}>{o.label}</button>
+            ))}
+          </div>}
+          <R_ kind={ringStyle} pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`}
+            split={[online.length, `of ${devices.length}`]} label="Online" onClick={() => onPage("sensors")} />
+          <R_ kind={ringStyle} pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"}
+            split={[score == null ? "–" : `${score}%`, "100%"]} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ kind={ringStyle} pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"}
+            split={[L?.temp != null ? `${L.temp.toFixed(1)}°` : "–", "45°C"]} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
         </section>
 
         <section className="t-card t-orbcard">
