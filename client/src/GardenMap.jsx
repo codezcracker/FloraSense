@@ -38,12 +38,12 @@ const baseMaps = () => ({
   "Dark": L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxNativeZoom: 19, maxZoom: 21, attribution: "© CARTO, OpenStreetMap contributors" }),
 });
 
-const LS_KEY = "fs-layout";
+export const LS_KEY = "fs-layout";
 const EMPTY = { center: null, zoom: null, pos: {}, areas: [] };
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 // is the point inside the polygon? (ray casting)
-function inside(pt, poly) {
+export function inside(pt, poly) {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [yi, xi] = poly[i], [yj, xj] = poly[j];
@@ -80,6 +80,7 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
   const [drawing, setDrawing] = useState(false);
   const [dpts, setDpts] = useState([]);
   const [placing, setPlacing] = useState(null);   // id of the sensor waiting for a click on the map
+  const [big, setBig] = useState(false);          // map fills the whole screen for easy editing
   const boxRef = useRef(null);
   const mapRef = useRef(null);
   const marks = useRef({});   // id -> { marker, circle, html }
@@ -136,6 +137,17 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
     setTimeout(() => m.invalidateSize(), 100);
     return () => { m.remove(); mapRef.current = null; marks.current = {}; areaLayer.current = null; drawLayer.current = null; ready.current = false; };
   }, []);
+
+  // the map box changed size: let Leaflet re-measure, keeping the same spot centred
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    const c = m.getCenter();
+    const t = setTimeout(() => { m.invalidateSize(); m.setView(c, m.getZoom(), { animate: false }); }, 60);
+    const esc = e => { if (e.key === "Escape") { setDrawing(false); setDpts([]); setPlacing(null); setBig(false); } };
+    if (big) window.addEventListener("keydown", esc);
+    return () => { clearTimeout(t); window.removeEventListener("keydown", esc); };
+  }, [big]);
 
   // jump to the saved view once the layout has loaded; only then start remembering where you pan
   useEffect(() => {
@@ -251,7 +263,7 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
     dpts.forEach((pt, i) => L.circleMarker(pt, { radius: i === 0 ? 8 : 5, color: "#7dffa8", fillColor: "#fff", fillOpacity: 1, weight: 3, interactive: false }).addTo(g));
   }, [dpts]);
 
-  const startDraw = () => { setPlacing(null); setDrawing(true); setDpts([]); setErr(""); };
+  const startDraw = () => { setPlacing(null); setDrawing(true); setDpts([]); setErr(""); setBig(true); };
   const finish = () => {
     if (dpts.length < 3) { setErr("Click at least 3 points around the area"); return; }
     const name = `Plot ${LETTERS[layout.areas.length % 26]}`;
@@ -261,7 +273,7 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
   const cancelDraw = () => { setDrawing(false); setDpts([]); setErr(""); };
   const rename = (id, name) => setLayout(l => ({ ...l, areas: l.areas.map(a => (a.id === id ? { ...a, name } : a)) }));
   const removeArea = id => save({ ...layout, areas: layout.areas.filter(a => a.id !== id) });
-  const startPlace = id => { cancelDraw(); setPlacing(id); setErr(""); };
+  const startPlace = id => { cancelDraw(); setPlacing(id); setErr(""); setBig(true); };
   const unplace = id => { const pos = { ...layout.pos }; delete pos[id]; save({ ...layout, pos }); };
 
   const find = async e => {
@@ -338,10 +350,41 @@ export default function GardenMap({ sensors, now, offlineAfter, garden, full = f
       <span><i style={{ background: rgb(85) }} />Wet <small>over 70%</small></span>
     </div>
   );
+  // floating tools shown on top of the large view
+  const bigBar = full && big && (
+    <div className="gbig-bar">
+      <div className="gbig-group">
+        <b className="gbig-title">Garden setup</b>
+        {!drawing
+          ? <button className="rtab active" onClick={startDraw}>▢ Draw area</button>
+          : <>
+              <button className="rtab active" onClick={finish}>✓ Finish area</button>
+              <button className="rtab" onClick={() => setDpts(p => p.slice(0, -1))}>↶ Undo</button>
+              <button className="rtab" onClick={cancelDraw}>✕ Cancel</button>
+            </>}
+      </div>
+      {placed.length > 0 && (
+        <div className="gbig-group">
+          <small>Place sensor:</small>
+          {placed.map(s => (
+            <button key={s.id} className={`rtab${placing === s.id ? " active" : ""}`}
+              onClick={() => (placing === s.id ? setPlacing(null) : startPlace(s.id))}>
+              {layout.pos[s.id] ? "↻" : "📍"} {s.id}
+            </button>
+          ))}
+        </div>
+      )}
+      <span className="gsaved">{saved}</span>
+      <button className="rtab gbig-close" onClick={() => { cancelDraw(); setPlacing(null); setBig(false); }}>✕ Close large view</button>
+    </div>
+  );
   const mapBox = (
-    <div className={`gmap-wrap${full ? " editing" : ""}${drawing || placing ? " drawing" : ""}${full ? " big" : ""}`}>
+    <div className={`gmap-wrap${full ? " editing" : ""}${drawing || placing ? " drawing" : ""}${big ? " gbig" : ""}`}>
       <div ref={boxRef} className="gmap" />
+      {bigBar}
+      {full && !big && <button className="gbig-open" onClick={() => setBig(true)}>⛶ Large view</button>}
       {banner && <div className="gmap-banner">{banner}</div>}
+      {big && err && <div className="gmap-banner gerr-banner">{err}</div>}
       {placed.length === 0 && <div className="gmap-empty">Waiting for the first sensor to report…</div>}
     </div>
   );

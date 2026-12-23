@@ -6,6 +6,8 @@ import {
 
 import HoloView from "./HoloView.jsx";
 import GardenMap from "./GardenMap.jsx";
+import SensorsPage from "./SensorsPage.jsx";
+import { METRICS, WINDOWS, GAP_MS, ago, fmt } from "./metrics.js";
 
 const ARView = lazy(() => import("./ARView.jsx"));
 
@@ -16,33 +18,10 @@ const DESIGNS = [
 ];
 
 const MAX_HISTORY    = 2000;
-const WINDOWS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600]];
-const GAP_MS = 10000; // a longer silence is drawn as a break in the line
 const SPARK_W = 340, SPARK_H = 50, SPARK_MS = 300000;
 const OK_RANGE = { ph: [5.5, 7.0], temp: [15, 32] };
 const OFFLINE_AFTER  = 8000; // 8 s — ESP32 sends every 2 s
 
-const METRICS = [
-  { key: "moisture", label: "Moisture",    unit: "%",     digits: 1, color: "#38bdf8" },
-  { key: "temp",     label: "Temp",        unit: "°C",    digits: 1, color: "#5b9bd5" },
-  { key: "ec",       label: "EC",          unit: "µS/cm", digits: 0, color: "#e09244" },
-  { key: "ph",       label: "pH",          unit: "",      digits: 1, color: "#e8c44a" },
-  { key: "n",        label: "N",           unit: "mg/kg", digits: 0, color: "#5cbc7a" },
-  { key: "p",        label: "P",           unit: "mg/kg", digits: 0, color: "#a78bfa" },
-  { key: "k",        label: "K",           unit: "mg/kg", digits: 0, color: "#fb923c" },
-  { key: "salinity", label: "Salinity",    unit: "mg/L",  digits: 0, color: "#38bdf8" },
-  { key: "tds",      label: "TDS",         unit: "mg/L",  digits: 0, color: "#f472b6" },
-];
-
-function ago(ms) {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60)   return `${s}s ago`;
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  return `${Math.round(s / 3600)}h ago`;
-}
-function fmt(ms) {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 function health(r) {
   if (!r) return { label: "No data", color: "var(--muted)" };
   if (r.ec === 0) return { label: "Dry / Check probes", color: "var(--amber)" };
@@ -65,7 +44,9 @@ export default function App() {
   const [menu,    setMenu]    = useState(false);
   const pickView = id => { setView(id); setMenu(false); localStorage.setItem("fs-view", id); };
   const [arMode,  setArMode]  = useState(false);
-  const [page,    setPage]    = useState("dash");   // "dash" | "map"
+  const [page,    setPage]    = useState("dash");   // "dash" | "sensors" | "map"
+  const [picked,  setPicked]  = useState(null);     // sensor open on the Sensors page
+  const openSensor = id => { setPicked(id); setPage("sensors"); };
   const esRef       = useRef(null);
 
   // tick every second so "ago" text and online/offline status update live
@@ -218,6 +199,7 @@ export default function App() {
           <button className={`si vis${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Visuals">◐<em>Visuals</em></button>
           <div className="sep" />
           <button className={`si vis${page === "dash" ? " active" : ""}`} onClick={() => setPage("dash")} title="Dashboard">⊟<em>Dashboard</em></button>
+          <button className={`si vis${page === "sensors" ? " active" : ""}`} onClick={() => setPage("sensors")} title="All sensors">📡<em>Sensors</em></button>
           <button className={`si vis${page === "map" ? " active" : ""}`} onClick={() => setPage("map")} title="Garden map setup">🗺<em>Map</em></button>
           <div className="si-bottom">
             <div className="si">✉</div>
@@ -270,6 +252,9 @@ export default function App() {
             <div className="content">
               <GardenMap full sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
             </div>
+          ) : page === "sensors" ? (
+            <SensorsPage history={history} devices={devices} devOnline={devOnline} now={now}
+              selected={picked} onSelect={setPicked} />
           ) : view === "holo" ? (
             <HoloView latest={latest} history={mainHistory}online={online} now={now} />
           ) : (
@@ -292,11 +277,11 @@ export default function App() {
                   {devices.map(d => {
                     const on = devOnline(d);
                     return (
-                      <div key={d.id} className={`devchip${on ? " on" : ""}`}>
+                      <button key={d.id} className={`devchip${on ? " on" : ""}`} onClick={() => openSensor(d.id)} title="Open this sensor">
                         <i />
                         <b>{d.id}</b>
                         <small>{d.full ? "full sensor" : "moisture"} · {on ? "live" : ago(now - d.time)}</small>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
