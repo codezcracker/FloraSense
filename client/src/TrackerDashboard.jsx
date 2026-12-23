@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, LabelList, CartesianGrid } from "recharts";
 import GardenMap from "./GardenMap.jsx";
-import ParticleOrb, { ORB_STYLES } from "./ParticleOrb.jsx";
+import ParticleOrb from "./ParticleOrb.jsx";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
 import { buckets, moistState, moistLabel, OFFLINE_AFTER } from "./garden.js";
@@ -24,14 +24,6 @@ const hms = ms => {
 };
 
 // ---------- widgets ----------
-export const RING_STYLES = [
-  { id: "segments", label: "Segments" },
-  { id: "gradient", label: "Gradient" },
-  { id: "split",    label: "Split" },
-  { id: "neon",     label: "Neon" },
-  { id: "sync",     label: "Sync" },
-  { id: "outline",  label: "Outline" },
-];
 
 // point on a circle around (60,60); 0° = top, clockwise
 const P = (deg, r) => [60 + r * Math.sin((deg * Math.PI) / 180), 60 - r * Math.cos((deg * Math.PI) / 180)];
@@ -43,24 +35,13 @@ function arc(from, to, r) {
 // fixed specks for the Sync style
 const SPECKS = Array.from({ length: 14 }, (_, i) => ({ a: (i * 137.5) % 360, r: 53 + ((i * 7) % 6), o: 0.25 + ((i * 13) % 5) / 10 }));
 
-function Ring({ kind = "segments", pct, color, value, unit, label, split, onClick }) {
+export function Ring({ kind = "gradient", pct, color, value, unit, label, onClick, preview }) {
   const p = Math.max(0, Math.min(100, pct ?? 0));
   const id = useId().replace(/:/g, "");
   const glow = (a, b) => ({ filter: `drop-shadow(0 0 ${a}px ${color}) drop-shadow(0 0 ${b}px ${color}88)` });
   let body;
 
-  if (kind === "segments") {
-    // segmented 270° meter with a gap at the bottom
-    const N = 30, A0 = 225, SPAN = 270, R = 50, on = Math.round((p / 100) * N);
-    const seg = i => {
-      const a = ((A0 - (i / N) * SPAN) * Math.PI) / 180, b = ((A0 - ((i + 0.68) / N) * SPAN) * Math.PI) / 180;
-      return `M${60 + R * Math.cos(a)},${60 - R * Math.sin(a)} A${R},${R} 0 0 1 ${60 + R * Math.cos(b)},${60 - R * Math.sin(b)}`;
-    };
-    body = <>
-      <g>{Array.from({ length: N }, (_, i) => i >= on && <path key={i} d={seg(i)} className="t-ring-seg" stroke="#2b3036" />)}</g>
-      <g style={{ filter: `drop-shadow(0 0 4px ${color}66)` }}>{Array.from({ length: N }, (_, i) => i < on && <path key={i} d={seg(i)} className="t-ring-seg" stroke={color} />)}</g>
-    </>;
-  } else if (kind === "gradient") {
+  if (kind === "gradient") {
     // raised centre disc, open arc fading from a light tint into the colour
     body = <>
       <defs>
@@ -72,12 +53,6 @@ function Ring({ kind = "segments", pct, color, value, unit, label, split, onClic
       <circle cx="60" cy="60" r="57" fill="#1a1d21" />
       <circle cx="60" cy="60" r="39" fill={`url(#d${id})`} style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,0.6))" }} />
       {p > 0 && <path d={arc(0, (p / 100) * 360, 48)} stroke={`url(#g${id})`} strokeWidth="6" strokeLinecap="round" fill="none" />}
-    </>;
-  } else if (kind === "split") {
-    // thick arc on a grey track, value over max in the middle
-    body = <>
-      <circle cx="60" cy="60" r="50" fill="none" stroke="#2b3036" strokeWidth="8" />
-      {p > 0 && <path d={arc(0, (p / 100) * 360, 50)} stroke={color} strokeWidth="8" strokeLinecap="round" fill="none" />}
     </>;
   } else if (kind === "neon") {
     // thin neon tube; the lit part glows hard
@@ -103,40 +78,26 @@ function Ring({ kind = "segments", pct, color, value, unit, label, split, onClic
     </>;
   }
 
+  const box = (
+    <div className="t-ring-box">
+      <svg viewBox="0 0 120 120">{body}</svg>
+      <div><b>{value}</b>{unit && <em>{unit}</em>}</div>
+    </div>
+  );
+  // preview: just the picture, for the Settings page
+  if (preview) return <div className={`t-ring k-${kind}`} style={{ "--rc": color }}>{box}</div>;
   return (
     <button className={`t-ring k-${kind}`} onClick={onClick} style={{ "--rc": color }}>
-      <div className="t-ring-box">
-        <svg viewBox="0 0 120 120">{body}</svg>
-        {kind === "split" && split
-          ? <div className="t-split"><b>{split[0]}</b><i /><small>{split[1]}</small></div>
-          : <div><b>{value}</b>{unit && <em>{unit}</em>}</div>}
-      </div>
+      {box}
       <span>{label} <Icon name="chev" size={12} stroke={2.6} /></span>
     </button>
   );
 }
 
-// Pulse theme: smooth full ring
-function RingFull({ pct, color, value, unit, label, onClick }) {
-  const p = Math.max(0, Math.min(100, pct ?? 0));
-  return (
-    <button className="t-ring" onClick={onClick}>
-      <div className="t-ring-box">
-        <svg viewBox="0 0 120 120">
-          <circle cx="60" cy="60" r="50" className="t-ring-track" />
-          {p > 0 && <circle cx="60" cy="60" r="50" className="t-ring-val" stroke={color} style={{ filter: `drop-shadow(0 0 5px ${color}66)` }} pathLength="100" strokeDasharray={`${p} 100`} transform="rotate(-90 60 60)" />}
-        </svg>
-        <div><b>{value}</b>{unit && <em>{unit}</em>}</div>
-      </div>
-      <span>{label} <Icon name="chev" size={12} stroke={2.6} /></span>
-    </button>
-  );
-}
-
-function Orb({ style, color, value, unit, label, sub, subColor }) {
+export function Orb({ style, color, value, unit, label, sub, subColor, still }) {
   return (
     <div className={`t-orb s-${style}`}>
-      <ParticleOrb style={style} color={color} />
+      <ParticleOrb style={style} color={color} still={still} />
       <div>
         <b>{value}<em>{unit}</em></b>
         <span>{label}</span>
@@ -147,25 +108,68 @@ function Orb({ style, color, value, unit, label, sub, subColor }) {
 }
 
 // curved gauge with a colour sweep and a marker
-function Gauge({ value, min, max, stops, title, big, sub, subColor, lo, hi, smooth }) {
-  const A0 = 215, A1 = -35, N = smooth ? 70 : 40, R = 92, cx = 120, cy = 118;
+export function Gauge({ value, min, max, stops, title, big, sub, subColor, lo, hi, kind = "segmented" }) {
+  const A0 = 215, A1 = -35, R = 92, cx = 120, cy = 118;
+  const gid = useId().replace(/:/g, "");
   const pt = (deg, r = R) => [cx + r * Math.cos((deg * Math.PI) / 180), cy - r * Math.sin((deg * Math.PI) / 180)];
-  const segs = Array.from({ length: N }, (_, i) => {
-    const a = lerp(A0, A1, i / N), b = lerp(A0, A1, (i + (smooth ? 1.08 : 0.7)) / N);
-    const [x1, y1] = pt(a), [x2, y2] = pt(b);
-    return <path key={i} d={`M${x1},${y1} A${R},${R} 0 0 1 ${x2},${y2}`} stroke={mix(stops, i / N)} strokeWidth={smooth ? 7 : 10} fill="none" />;
-  });
+  const arcD = (from, to, r = R) => { const [x1, y1] = pt(from, r), [x2, y2] = pt(to, r); return `M${x1},${y1} A${r},${r} 0 ${from - to > 180 ? 1 : 0} 1 ${x2},${y2}`; };
   const t = value == null ? null : Math.max(0, Math.min(1, (value - min) / (max - min)));
   const ma = t == null ? null : lerp(A0, A1, t);
+  const vc = t == null ? "#5b636b" : mix(stops, t);             // colour of the current reading
+  const sweep = kind === "segmented" || kind === "smooth";
+  let body;
+
+  if (sweep) {
+    const smooth = kind === "smooth", N = smooth ? 70 : 40;
+    body = <>
+      <path d={arcD(A0, A1)} stroke="#262a2f" strokeWidth="7" fill="none" />
+      {Array.from({ length: N }, (_, i) => {
+        const a = lerp(A0, A1, i / N), b = lerp(A0, A1, (i + (smooth ? 1.08 : 0.7)) / N);
+        return <path key={i} d={arcD(a, b)} stroke={mix(stops, i / N)} strokeWidth={smooth ? 7 : 10} fill="none" />;
+      })}
+    </>;
+  } else if (kind === "gradient") {
+    body = <>
+      <defs>
+        <linearGradient id={`gg${gid}`} x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#fff" stopOpacity=".8" /><stop offset=".35" stopColor={vc} stopOpacity=".75" /><stop offset="1" stopColor={vc} /></linearGradient>
+        <radialGradient id={`gd${gid}`} cx=".4" cy=".35" r=".75"><stop offset="0" stopColor="#2a2f35" /><stop offset="1" stopColor="#16191c" /></radialGradient>
+      </defs>
+      <path d={arcD(A0, A1)} stroke="#1f2327" strokeWidth="14" strokeLinecap="round" fill="none" />
+      <circle cx={cx} cy={cy} r="66" fill={`url(#gd${gid})`} style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,0.6))" }} />
+      {ma != null && <path d={arcD(A0, ma)} stroke={`url(#gg${gid})`} strokeWidth="8" strokeLinecap="round" fill="none" />}
+    </>;
+  } else if (kind === "neon") {
+    body = <>
+      <path d={arcD(A0, A1)} stroke={vc} strokeOpacity=".18" strokeWidth="3" strokeLinecap="round" fill="none" />
+      {ma != null && <>
+        <path d={arcD(A0, ma)} stroke={vc} strokeWidth="3.5" strokeLinecap="round" fill="none" style={{ filter: `drop-shadow(0 0 3px ${vc}) drop-shadow(0 0 10px ${vc})` }} />
+        <path d={arcD(A0, ma)} stroke="#fff" strokeOpacity=".75" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+      </>}
+    </>;
+  } else if (kind === "sync") {
+    body = <>
+      {Array.from({ length: 16 }, (_, i) => { const [x, y] = pt(A0 - (i * 137.5) % 250, R + 9 + (i % 4) * 2); return <circle key={i} cx={x} cy={y} r="1" fill="#fff" opacity={0.15 + (i % 5) / 12} />; })}
+      <path d={arcD(A0, A1)} stroke="#262a2f" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <path d={arcD(A0, A1, R - 13)} stroke="#3a4048" strokeWidth="3" strokeDasharray="4 6" fill="none" />
+      {ma != null && <path d={arcD(A0, ma)} stroke={vc} strokeWidth="6" strokeLinecap="round" fill="none" style={{ filter: `drop-shadow(0 0 4px ${vc}) drop-shadow(0 0 9px ${vc}88)` }} />}
+    </>;
+  } else {   // outline
+    body = <>
+      <circle cx={cx} cy={cy} r={R + 8} fill={vc} fillOpacity=".06" />
+      <circle cx={cx} cy={cy} r={R - 12} fill="#14171a" style={{ filter: "drop-shadow(0 0 6px rgba(0,0,0,0.7))" }} />
+      <path d={arcD(A0, A1)} stroke="#2b3036" strokeWidth="1.5" fill="none" />
+      {ma != null && <path d={arcD(A0, ma)} stroke={vc} strokeWidth="4" fill="none" />}
+    </>;
+  }
+
   return (
-    <div className="t-gauge">
+    <div className={`t-gauge g-${kind}`} style={{ "--vc": vc }}>
       <svg viewBox="0 0 240 190">
-        <path d={`M${pt(A0)[0]},${pt(A0)[1]} A${R},${R} 0 1 1 ${pt(A1)[0]},${pt(A1)[1]}`} stroke="#262a2f" strokeWidth="7" fill="none" />
-        {segs}
-        {ma != null && <>
+        {body}
+        {ma != null && (sweep ? <>
           <line x1={pt(ma, R - 16)[0]} y1={pt(ma, R - 16)[1]} x2={pt(ma, R + 7)[0]} y2={pt(ma, R + 7)[1]} stroke="#fff" strokeWidth="5" strokeLinecap="round" />
           <circle cx={pt(ma, R)[0]} cy={pt(ma, R)[1]} r="11" fill="#fff" opacity=".12" />
-        </>}
+        </> : <circle cx={pt(ma, R)[0]} cy={pt(ma, R)[1]} r="5" fill="#fff" style={{ filter: `drop-shadow(0 0 6px ${vc})` }} />)}
         <text x={pt(A0, R)[0] + 4} y="184" className="t-gauge-end">{lo}</text>
         <text x={pt(A1, R)[0] - 4} y="184" textAnchor="end" className="t-gauge-end">{hi}</text>
       </svg>
@@ -202,7 +206,7 @@ function TickSlider({ value, range = 10 }) {
 
 // row of blocks: from the middle out for +/- differences
 const BLOCKS = 24;
-function Blocks({ from, to, color }) {
+export function Blocks({ from, to, color }) {
   return (
     <div className="t-blocks">
       {Array.from({ length: BLOCKS }, (_, i) => {
@@ -213,68 +217,57 @@ function Blocks({ from, to, color }) {
   );
 }
 
-function DevBar({ label, diff }) {
-  const pos = diff >= 0, n = Math.min(BLOCKS / 2, Math.round((Math.abs(diff) / 50) * (BLOCKS / 2)));
-  const half = BLOCKS / 2;
-  return (
-    <div className="t-dev">
-      <div><span>{label}</span><b style={{ color: pos ? C.teal : C.orange }}>{pos ? "+" : "−"}{Math.abs(diff).toFixed(0)}%</b></div>
+// one linear bar in any style; left/width in %, mid = show the centre marker
+export function Bar({ kind = "blocks", left = 0, width, color, mid }) {
+  if (kind === "blocks") {
+    return (
       <div className="t-blocks-wrap">
-        <Blocks from={pos ? half : half - n} to={pos ? half + n : half} color={pos ? C.teal : C.orange} />
-        <u className="t-blocks-mid" />
+        <Blocks from={Math.round((left / 100) * BLOCKS)} to={Math.round(((left + width) / 100) * BLOCKS)} color={color} />
+        {mid && <u className="t-blocks-mid" />}
       </div>
+    );
+  }
+  if (kind === "striped") {
+    return (
+      <div className="t-hatch">
+        <u style={{ left: `${left}%`, width: `${width}%`, background: color }} />
+        {mid && <i style={{ left: "50%" }} />}
+      </div>
+    );
+  }
+  return (
+    <div className={`t-lin k-${kind}`} style={{ "--c": color }}>
+      <u style={{ left: `${left}%`, width: `${width}%` }} />
+      {mid && <i />}
     </div>
   );
 }
 
-// Pulse theme: striped bars
-function HatchDev({ label, diff }) {
+function DevBar({ kind, label, diff }) {
   const pos = diff >= 0, w = Math.min(50, (Math.abs(diff) / 50) * 50);
   return (
     <div className="t-dev">
       <div><span>{label}</span><b style={{ color: pos ? C.teal : C.orange }}>{pos ? "+" : "−"}{Math.abs(diff).toFixed(0)}%</b></div>
-      <div className="t-hatch">
-        <u style={{ left: pos ? "50%" : `${50 - w}%`, width: `${w}%`, background: pos ? C.teal : C.orange }} />
-        <i style={{ left: "50%" }} />
-      </div>
-    </div>
-  );
-}
-function HatchZone({ label, pct, ms, color }) {
-  return (
-    <div className="t-zone">
-      <div><span>{label} <em style={{ color }}>{Math.round(pct)}%</em></span><b>{hms(ms)}</b></div>
-      <div className="t-hatch"><u style={{ left: 0, width: `${pct}%`, background: color }} /></div>
+      <Bar kind={kind} left={pos ? 50 : 50 - w} width={w} color={pos ? C.teal : C.orange} mid />
     </div>
   );
 }
 
-function ZoneBar({ label, pct, ms, color }) {
+function ZoneBar({ kind, label, pct, ms, color }) {
   return (
     <div className="t-zone">
       <div><span>{label} <em style={{ color }}>{Math.round(pct)}%</em></span><b>{hms(ms)}</b></div>
-      <Blocks from={0} to={Math.round((pct / 100) * BLOCKS)} color={color} />
+      <Bar kind={kind} width={pct} color={color} />
     </div>
   );
 }
 
 // ---------- page ----------
-export default function TrackerDashboard({ variant = "track", history, devices, devOnline, latest, sensors, garden, alerts, now, onOpenSensor, onPage }) {
+export default function TrackerDashboard({ settings, history, devices, devOnline, latest, sensors, garden, alerts, now, onOpenSensor, onPage }) {
   const [range, setRange] = useState(3600);
-  const [orbStyle, setOrbStyle] = useState(() => {
-    const s = new URLSearchParams(location.search).get("orb") || localStorage.getItem("fs-orb");
-    return ORB_STYLES.some(o => o.id === s) ? s : "drop";
-  });
-  const pickOrb = id => { setOrbStyle(id); try { localStorage.setItem("fs-orb", id); } catch {} };
-  // Pulse = the earlier look: smooth rings, plain sphere, striped bars, no effect options
-  const pulse = variant === "pulse";
-  const R_ = pulse ? RingFull : Ring, Dev = pulse ? HatchDev : DevBar, Zone = pulse ? HatchZone : ZoneBar;
-  const orbNow = pulse ? "sphere" : orbStyle;
-  const [ringStyle, setRingStyle] = useState(() => {
-    const s = new URLSearchParams(location.search).get("ring") || localStorage.getItem("fs-ring");
-    return RING_STYLES.some(o => o.id === s) ? s : "segments";
-  });
-  const pickRing = id => { setRingStyle(id); try { localStorage.setItem("fs-ring", id); } catch {} };
+  const { theme, ring: ringStyle, orb: orbNow, bars, gauge, motion } = settings;
+  const pulse = theme === "pulse";
+  const R_ = Ring;
   const online = devices.filter(devOnline);
   const main = devices.find(d => d.full);
   const L = main && devOnline(main) ? latest : null;
@@ -339,26 +332,13 @@ export default function TrackerDashboard({ variant = "track", history, devices, 
 
       <div className="t-grid">
         <section className="t-card t-rings">
-          {!pulse && <div className="t-orb-styles t-ring-styles" role="tablist" aria-label="Ring style">
-            {RING_STYLES.map(o => (
-              <button key={o.id} role="tab" aria-selected={ringStyle === o.id} className={ringStyle === o.id ? "on" : ""} onClick={() => pickRing(o.id)}>{o.label}</button>
-            ))}
-          </div>}
-          <R_ kind={ringStyle} pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`}
-            split={[online.length, `of ${devices.length}`]} label="Online" onClick={() => onPage("sensors")} />
-          <R_ kind={ringStyle} pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"}
-            split={[score == null ? "–" : `${score}%`, "100%"]} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
-          <R_ kind={ringStyle} pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"}
-            split={[L?.temp != null ? `${L.temp.toFixed(1)}°` : "–", "45°C"]} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ kind={ringStyle} pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`} label="Online" onClick={() => onPage("sensors")} />
+          <R_ kind={ringStyle} pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ kind={ringStyle} pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
         </section>
 
         <section className="t-card t-orbcard">
-          {!pulse && <div className="t-orb-styles" role="tablist" aria-label="Moisture visual style">
-            {ORB_STYLES.map(o => (
-              <button key={o.id} role="tab" aria-selected={orbStyle === o.id} className={orbStyle === o.id ? "on" : ""} onClick={() => pickOrb(o.id)}>{o.label}</button>
-            ))}
-          </div>}
-          <Orb style={orbNow} color={STATE[moistState(garden)]} value={garden == null ? "–" : Math.round(garden)} unit={garden == null ? "" : "%"}
+          <Orb still={motion === "off"} style={orbNow} color={STATE[moistState(garden)]} value={garden == null ? "–" : Math.round(garden)} unit={garden == null ? "" : "%"}
             label="Garden moisture" sub={orbSub} subColor={STATE[moistState(garden)]} />
           <TickSlider value={slope} />
         </section>
@@ -383,7 +363,7 @@ export default function TrackerDashboard({ variant = "track", history, devices, 
         </section>
 
         <section className="t-card t-gaugecard">
-          <Gauge smooth={pulse} value={L?.ph} min={4} max={9} title="Soil pH" big={L?.ph != null ? L.ph.toFixed(1) : "–"} lo="4.0" hi="9.0"
+          <Gauge kind={gauge} value={L?.ph} min={4} max={9} title="Soil pH" big={L?.ph != null ? L.ph.toFixed(1) : "–"} lo="4.0" hi="9.0"
             stops={[[0, [255, 59, 78]], [0.25, [255, 155, 26]], [0.4, [37, 224, 90]], [0.6, [37, 224, 90]], [0.8, [255, 208, 0]], [1, [154, 108, 255]]]}
             sub={L?.ph == null ? "no main sensor" : phOk ? "OPTIMAL" : L.ph < 5.5 ? "ACIDIC" : "ALKALINE"} subColor={phOk ? C.green : C.orange} />
         </section>
@@ -417,15 +397,15 @@ export default function TrackerDashboard({ variant = "track", history, devices, 
 
         <section className="t-card">
           <div className="t-head"><span>Vs garden average</span></div>
-          {liveSensors.map(d => <Dev key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
+          {liveSensors.map(d => <DevBar kind={bars} key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
           {!liveSensors.length && <p className="t-empty">No sensors live right now.</p>}
         </section>
 
         <section className="t-card">
           <div className="t-head"><span>Moisture zones · last hour</span></div>
-          <Zone label="Wet (>70%)" pct={zones[0].pct} ms={zones[0].ms} color={C.blue} />
-          <Zone label="Good (30–70%)" pct={zones[1].pct} ms={zones[1].ms} color={C.green} />
-          <Zone label="Dry (<30%)" pct={zones[2].pct} ms={zones[2].ms} color={C.orange} />
+          <ZoneBar kind={bars} label="Wet (>70%)" pct={zones[0].pct} ms={zones[0].ms} color={C.blue} />
+          <ZoneBar kind={bars} label="Good (30–70%)" pct={zones[1].pct} ms={zones[1].ms} color={C.green} />
+          <ZoneBar kind={bars} label="Dry (<30%)" pct={zones[2].pct} ms={zones[2].ms} color={C.orange} />
         </section>
 
         <section className="t-card t-acts">

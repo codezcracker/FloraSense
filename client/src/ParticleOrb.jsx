@@ -64,13 +64,13 @@ function outline(ctx, style, cx, cy, R) {
   ctx.closePath();
 }
 
-export default function ParticleOrb({ style = "drop", color }) {
+export default function ParticleOrb({ style = "drop", color, still: stillProp = false, density = 1 }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current, ctx = cv.getContext("2d");
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const dots = makeDots(style);
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const dots = makeDots(style).filter(() => Math.random() < density);
+    const still = stillProp || matchMedia("(prefers-reduced-motion: reduce)").matches;
     const tilt = style === "leaf" ? -0.6 : 0;
     let raf, w = 0;
     const draw = t => {
@@ -111,6 +111,6 @@ export default function ParticleOrb({ style = "drop", color }) {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [style, color]);
+  }, [style, color, stillProp, density]);
   return <canvas ref={ref} />;
 }

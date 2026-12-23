@@ -4,24 +4,22 @@ import GardenMap from "./GardenMap.jsx";
 import SensorsPage from "./SensorsPage.jsx";
 import Dashboard, { AlertList } from "./Dashboard.jsx";
 import TrackerDashboard from "./TrackerDashboard.jsx";
+import SettingsPage from "./SettingsPage.jsx";
+import { useSettings } from "./settings.js";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
 import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather } from "./garden.js";
 
 const ARView = lazy(() => import("./ARView.jsx"));
 
-// Add a new design here and it shows up in the Visuals menu
-const DESIGNS = [
-  { id: "classic", name: "Garden Dashboard", desc: "Plant view, map and live analytics" },
-  { id: "track",   name: "Tracker",          desc: "Dark, segmented rings, 5 moisture effects" },
-  { id: "pulse",   name: "Pulse",            desc: "Dark, smooth rings, sphere, striped bars" },
-];
 const PAGES = [
   { id: "dash",    label: "Dashboard",  icon: "home" },
   { id: "map",     label: "Garden Map", icon: "map" },
   { id: "sensors", label: "Sensors",    icon: "sensor" },
   { id: "alerts",  label: "Alerts",     icon: "bell" },
 ];
+const SETTINGS = { id: "settings", label: "Settings", icon: "gear" };
+const ALL_PAGES = [...PAGES, SETTINGS];
 const MAX_HISTORY = 5000;
 
 function health(r) {
@@ -37,23 +35,18 @@ export default function App() {
   const [latest,  setLatest]  = useState(null);
   const [now,     setNow]     = useState(Date.now());
   const [ready,   setReady]   = useState(false);
-  const [view,    setView]    = useState(() => {
-    const saved = new URLSearchParams(location.search).get("view") || localStorage.getItem("fs-view");
-    return DESIGNS.some(d => d.id === saved) ? saved : "track";
-  });
-  const [menu,    setMenu]    = useState(false);
-  const pickView = id => { setView(id); setMenu(false); setPage("dash"); localStorage.setItem("fs-view", id); };
+  // every appearance choice (theme, accent, rings, effects…) lives in Settings
+  const [settings, setSetting, resetSettings] = useSettings();
+  const view = settings.theme;
   const [arMode,  setArMode]  = useState(false);
   // page lives in the URL (#sensors, #map…) so it survives a refresh and can be bookmarked
-  const fromHash = () => { const h = location.hash.slice(1); return PAGES.some(p => p.id === h) ? h : "dash"; };
+  const fromHash = () => { const h = location.hash.slice(1); return ALL_PAGES.some(p => p.id === h) ? h : "dash"; };
   const [page,    setPageState] = useState(fromHash);
   const setPage = id => { setPageState(id); history.replaceState(null, "", id === "dash" ? location.pathname : `#${id}`); };
   useEffect(() => { const f = () => setPageState(fromHash()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const [picked,  setPicked]  = useState(null);     // sensor open on the Sensors page
   const openSensor = id => { setPicked(id); setPage("sensors"); };
   const weather = useWeather();
-  // Tracker restyles every page, so it lives on <body>
-  useEffect(() => { document.body.classList.toggle("track", view === "track" || view === "pulse"); }, [view]);
 
   // tick every second so "ago" text and online/offline status update live
   useEffect(() => {
@@ -141,7 +134,7 @@ export default function App() {
   };
 
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
-  const go = id => { setPage(id); setMenu(false); };
+  const go = id => setPage(id);
 
   return (
     <>
@@ -166,7 +159,7 @@ export default function App() {
             ))}
           </div>
           <div className="rail-bottom">
-            <button className={`rail-btn${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Theme"><Icon name="palette" size={22} /></button>
+            <button className={`rail-btn${page === "settings" ? " active" : ""}`} onClick={() => go("settings")} title="Settings"><Icon name="gear" size={22} /></button>
             <button className="rail-btn" onClick={() => setArMode(true)} title="AR View"><Icon name="camera" size={22} /></button>
           </div>
         </nav>
@@ -175,7 +168,7 @@ export default function App() {
           <div className="topbar">
             <div className="tb-brand"><b>FloraSense</b><small>{greeting(new Date(now).getHours())}</small></div>
             <div className="tb-pills">
-              {PAGES.map(p => (
+              {ALL_PAGES.map(p => (
                 <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => go(p.id)}>
                   {page === p.id && <i />}{p.label}
                   {p.id === "alerts" && alerts.length > 0 && <em className={crit ? "crit" : ""}>{alerts.length}</em>}
@@ -207,19 +200,6 @@ export default function App() {
             </Suspense>
           )}
 
-          {menu && <div className="vis-backdrop" onClick={() => setMenu(false)} />}
-          {menu && (
-            <div className="vis-menu glass">
-              <div className="vis-title">THEME</div>
-              {DESIGNS.map((d, i) => (
-                <button key={d.id} className={`vis-item${view === d.id ? " active" : ""}`} onClick={() => pickView(d.id)}>
-                  <span className={`vis-thumb t-${d.id}`} />
-                  <span><b>{i + 1}. {d.name}</b><small>{d.desc}</small></span>
-                </button>
-              ))}
-            </div>
-          )}
-
           {page === "map" ? (
             <div className="content">
               <GardenMap full sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
@@ -227,6 +207,8 @@ export default function App() {
           ) : page === "sensors" ? (
             <SensorsPage history={history} devices={devices} devOnline={devOnline} now={now}
               selected={picked} onSelect={setPicked} />
+          ) : page === "settings" ? (
+            <SettingsPage settings={settings} set={setSetting} reset={resetSettings} />
           ) : page === "alerts" ? (
             <div className="content">
               <div className="d-card glass alerts-page">
@@ -240,7 +222,7 @@ export default function App() {
               </div>
             </div>
           ) : view === "track" || view === "pulse" ? (
-            <TrackerDashboard variant={view} history={history} devices={devices} devOnline={devOnline} latest={latest}
+            <TrackerDashboard settings={settings} history={history} devices={devices} devOnline={devOnline} latest={latest}
               sensors={sensors} garden={garden} alerts={alerts} now={now}
               onOpenSensor={openSensor} onPage={go} />
           ) : (
@@ -260,7 +242,7 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <button onClick={() => setMenu(m => !m)} title="Theme"><Icon name="palette" size={26} /></button>
+          <button className={page === "settings" ? "on" : ""} onClick={() => go("settings")} title="Settings"><Icon name="gear" size={26} /></button>
         </div>
       </div>
     </>
