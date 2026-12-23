@@ -4,6 +4,7 @@ import HoloView from "./HoloView.jsx";
 import GardenMap from "./GardenMap.jsx";
 import SensorsPage from "./SensorsPage.jsx";
 import Dashboard, { AlertList } from "./Dashboard.jsx";
+import TrackerDashboard from "./TrackerDashboard.jsx";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
 import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather } from "./garden.js";
@@ -13,6 +14,7 @@ const ARView = lazy(() => import("./ARView.jsx"));
 // Add a new design here and it shows up in the Visuals menu
 const DESIGNS = [
   { id: "classic", name: "Garden Dashboard", desc: "Plant view, map and live analytics" },
+  { id: "track",   name: "Tracker",          desc: "Dark sport-tracker: rings, gauges, orb" },
   { id: "holo",    name: "Holo HUD",         desc: "Sci-fi bio-scanner, Jarvis style" },
 ];
 const PAGES = [
@@ -37,8 +39,8 @@ export default function App() {
   const [now,     setNow]     = useState(Date.now());
   const [ready,   setReady]   = useState(false);
   const [view,    setView]    = useState(() => {
-    const saved = localStorage.getItem("fs-view");
-    return DESIGNS.some(d => d.id === saved) ? saved : "classic";
+    const saved = new URLSearchParams(location.search).get("view") || localStorage.getItem("fs-view");
+    return DESIGNS.some(d => d.id === saved) ? saved : "track";
   });
   const [menu,    setMenu]    = useState(false);
   const pickView = id => { setView(id); setMenu(false); setPage("dash"); localStorage.setItem("fs-view", id); };
@@ -51,6 +53,8 @@ export default function App() {
   const [picked,  setPicked]  = useState(null);     // sensor open on the Sensors page
   const openSensor = id => { setPicked(id); setPage("sensors"); };
   const weather = useWeather();
+  // Tracker restyles every page, so it lives on <body>
+  useEffect(() => { document.body.classList.toggle("track", view === "track"); }, [view]);
 
   // tick every second so "ago" text and online/offline status update live
   useEffect(() => {
@@ -240,6 +244,10 @@ export default function App() {
             </div>
           ) : view === "holo" ? (
             <HoloView latest={latest} history={mainHistory} online={online} now={now} />
+          ) : view === "track" ? (
+            <TrackerDashboard history={history} devices={devices} devOnline={devOnline} latest={latest}
+              sensors={sensors} garden={garden} alerts={alerts} now={now}
+              onOpenSensor={openSensor} onPage={go} />
           ) : (
             <Dashboard history={history} devices={devices} devOnline={devOnline} latest={latest}
               sensors={sensors} garden={garden} alerts={alerts} now={now}
@@ -247,6 +255,24 @@ export default function App() {
           )}
         </div>
 
+        {/* phone: floating bottom bar (tracker view) */}
+        <div className="wbar">
+          <nav>
+            {PAGES.map(p => (
+              <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => go(p.id)}>
+                <Icon name={p.icon} size={22} /><span>{p.label === "Garden Map" ? "Map" : p.label}</span>
+                {p.id === "alerts" && alerts.length > 0 && <em>{alerts.length}</em>}
+              </button>
+            ))}
+          </nav>
+          <button onClick={() => setMenu(m => !m)} title="Visuals">
+            <svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
+              <path d="M24 42V20" stroke="#25e05a" strokeWidth="3" strokeLinecap="round" />
+              <path d="M24 24C24 13 30 6 40 5c0 11-6 18-16 19z" fill="#25e05a" />
+              <path d="M24 29C24 20 18 14 8 13c0 10 6 16 16 16z" fill="#1aa845" />
+            </svg>
+          </button>
+        </div>
       </div>
     </>
   );
