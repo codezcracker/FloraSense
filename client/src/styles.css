@@ -314,7 +314,6 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 .vis-item small { font-size: 11px; color: var(--muted); }
 .vis-thumb { width: 64px; height: 44px; border-radius: 8px; flex-shrink: 0; border: 1px solid var(--border); }
 .vis-thumb.t-classic { background: linear-gradient(135deg, #2a1a08, #6b4423 60%, #e09244); }
-.vis-thumb.t-holo { background: radial-gradient(circle at 50% 50%, #38e8ff 0 6px, transparent 7px), radial-gradient(circle, transparent 14px, rgba(56,232,255,.5) 15px 16px, transparent 17px), #02101a; }
 
 /* ── AR button ── */
 .ar-btn {

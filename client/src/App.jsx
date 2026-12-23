@@ -1,6 +1,5 @@
 import { useEffect, useState, useMemo, lazy, Suspense } from "react";
 
-import HoloView from "./HoloView.jsx";
 import GardenMap from "./GardenMap.jsx";
 import SensorsPage from "./SensorsPage.jsx";
 import Dashboard, { AlertList } from "./Dashboard.jsx";
@@ -14,8 +13,8 @@ const ARView = lazy(() => import("./ARView.jsx"));
 // Add a new design here and it shows up in the Visuals menu
 const DESIGNS = [
   { id: "classic", name: "Garden Dashboard", desc: "Plant view, map and live analytics" },
-  { id: "track",   name: "Tracker",          desc: "Dark sport-tracker: rings, gauges, orb" },
-  { id: "holo",    name: "Holo HUD",         desc: "Sci-fi bio-scanner, Jarvis style" },
+  { id: "track",   name: "Tracker",          desc: "Dark, segmented rings, 5 moisture effects" },
+  { id: "pulse",   name: "Pulse",            desc: "Dark, smooth rings, sphere, striped bars" },
 ];
 const PAGES = [
   { id: "dash",    label: "Dashboard",  icon: "home" },
@@ -54,7 +53,7 @@ export default function App() {
   const openSensor = id => { setPicked(id); setPage("sensors"); };
   const weather = useWeather();
   // Tracker restyles every page, so it lives on <body>
-  useEffect(() => { document.body.classList.toggle("track", view === "track"); }, [view]);
+  useEffect(() => { document.body.classList.toggle("track", view === "track" || view === "pulse"); }, [view]);
 
   // tick every second so "ago" text and online/offline status update live
   useEffect(() => {
@@ -96,8 +95,6 @@ export default function App() {
       .finally(() => setReady(true));
   }, []);
 
-  // readings from the main (full) sensor only
-  const mainHistory = useMemo(() => history.filter(r => r.ec != null), [history]);
   // newest reading of every device that reports moisture (temp/pH too for the main one)
   const sensors = useMemo(() => {
     const by = {};
@@ -169,7 +166,7 @@ export default function App() {
             ))}
           </div>
           <div className="rail-bottom">
-            <button className={`rail-btn${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Visuals"><Icon name="layers" size={22} /></button>
+            <button className={`rail-btn${menu ? " active" : ""}`} onClick={() => setMenu(m => !m)} title="Theme"><Icon name="palette" size={22} /></button>
             <button className="rail-btn" onClick={() => setArMode(true)} title="AR View"><Icon name="camera" size={22} /></button>
           </div>
         </nav>
@@ -213,7 +210,7 @@ export default function App() {
           {menu && <div className="vis-backdrop" onClick={() => setMenu(false)} />}
           {menu && (
             <div className="vis-menu glass">
-              <div className="vis-title">VISUALS</div>
+              <div className="vis-title">THEME</div>
               {DESIGNS.map((d, i) => (
                 <button key={d.id} className={`vis-item${view === d.id ? " active" : ""}`} onClick={() => pickView(d.id)}>
                   <span className={`vis-thumb t-${d.id}`} />
@@ -242,10 +239,8 @@ export default function App() {
                   pH outside 5.5–7.0, soil temperature over 32°C or under 10°C, or EC dropping to zero.</small>
               </div>
             </div>
-          ) : view === "holo" ? (
-            <HoloView latest={latest} history={mainHistory} online={online} now={now} />
-          ) : view === "track" ? (
-            <TrackerDashboard history={history} devices={devices} devOnline={devOnline} latest={latest}
+          ) : view === "track" || view === "pulse" ? (
+            <TrackerDashboard variant={view} history={history} devices={devices} devOnline={devOnline} latest={latest}
               sensors={sensors} garden={garden} alerts={alerts} now={now}
               onOpenSensor={openSensor} onPage={go} />
           ) : (
@@ -265,13 +260,7 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <button onClick={() => setMenu(m => !m)} title="Visuals">
-            <svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
-              <path d="M24 42V20" stroke="#25e05a" strokeWidth="3" strokeLinecap="round" />
-              <path d="M24 24C24 13 30 6 40 5c0 11-6 18-16 19z" fill="#25e05a" />
-              <path d="M24 29C24 20 18 14 8 13c0 10 6 16 16 16z" fill="#1aa845" />
-            </svg>
-          </button>
+          <button onClick={() => setMenu(m => !m)} title="Theme"><Icon name="palette" size={26} /></button>
         </div>
       </div>
     </>

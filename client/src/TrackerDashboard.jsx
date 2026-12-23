@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, LabelList, CartesianGrid } from "recharts";
 import GardenMap from "./GardenMap.jsx";
+import ParticleOrb, { ORB_STYLES } from "./ParticleOrb.jsx";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
 import { buckets, moistState, moistLabel, OFFLINE_AFTER } from "./garden.js";
 
-const C = { green: "#25e05a", teal: "#1fd1a0", blue: "#1a9bf0", slate: "#7fa3bd", yellow: "#ffd000", orange: "#ff9b1a", red: "#ff3b4e", purple: "#9a6cff" };
+const C = { green: "#3ee07f", teal: "#1fd1a0", blue: "#1a9bf0", slate: "#7fa3bd", yellow: "#ffd000", orange: "#ff9b1a", red: "#ff3b4e", purple: "#9a6cff" };
 const STATE = { dry: C.orange, good: C.green, wet: C.blue, none: "#5b636b" };
 const scoreColor = s => (s == null ? "#5b636b" : s >= 67 ? C.green : s >= 34 ? C.yellow : C.red);
 
@@ -24,13 +25,19 @@ const hms = ms => {
 
 // ---------- widgets ----------
 function Ring({ pct, color, value, unit, label, onClick }) {
+  // segmented 270° meter with a gap at the bottom
   const p = Math.max(0, Math.min(100, pct ?? 0));
+  const N = 30, A0 = 225, SPAN = 270, R = 50, on = Math.round((p / 100) * N);
+  const seg = i => {
+    const a = ((A0 - (i / N) * SPAN) * Math.PI) / 180, b = ((A0 - ((i + 0.68) / N) * SPAN) * Math.PI) / 180;
+    return `M${60 + R * Math.cos(a)},${60 - R * Math.sin(a)} A${R},${R} 0 0 1 ${60 + R * Math.cos(b)},${60 - R * Math.sin(b)}`;
+  };
   return (
     <button className="t-ring" onClick={onClick}>
       <div className="t-ring-box">
         <svg viewBox="0 0 120 120">
-          <circle cx="60" cy="60" r="50" className="t-ring-track" />
-          {p > 0 && <circle cx="60" cy="60" r="50" className="t-ring-val" stroke={color} pathLength="100" strokeDasharray={`${p} 100`} transform="rotate(-90 60 60)" />}
+          <g>{Array.from({ length: N }, (_, i) => i >= on && <path key={i} d={seg(i)} className="t-ring-seg" stroke="#2b3036" />)}</g>
+          <g style={{ filter: `drop-shadow(0 0 4px ${color}66)` }}>{Array.from({ length: N }, (_, i) => i < on && <path key={i} d={seg(i)} className="t-ring-seg" stroke={color} />)}</g>
         </svg>
         <div><b>{value}</b>{unit && <em>{unit}</em>}</div>
       </div>
@@ -39,43 +46,27 @@ function Ring({ pct, color, value, unit, label, onClick }) {
   );
 }
 
-// glowing particle sphere; colour follows the garden's state
-function Orb({ color, value, unit, label, sub, subColor }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const cv = ref.current, ctx = cv.getContext("2d");
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    let raf, w = 0;
-    const dots = Array.from({ length: 1100 }, () => {
-      const rim = Math.random() < 0.72;
-      const r = rim ? 0.62 + Math.pow(Math.random(), 0.6) * 0.38 : Math.sqrt(Math.random()) * 0.62;
-      return { a: Math.random() * Math.PI * 2, r, s: 0.4 + Math.random() * (rim ? 1.9 : 1.1), p: Math.random() * 6.3, v: 0.4 + Math.random() * 1.6 };
-    });
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const draw = t => {
-      const size = cv.clientWidth;
-      if (size !== w) { w = size; cv.width = cv.height = size * dpr; }
-      const R = (cv.width / 2) * 0.96, cx = cv.width / 2;
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      const g = ctx.createRadialGradient(cx, cx, R * 0.2, cx, cx, R);
-      g.addColorStop(0, "rgba(0,0,0,0.95)"); g.addColorStop(0.62, "rgba(0,0,0,0.6)"); g.addColorStop(1, color + "55");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cx, R, 0, 7); ctx.fill();
-      ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 6 * dpr;
-      const rot = still ? 0 : t / 60000;
-      for (const d of dots) {
-        ctx.globalAlpha = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(d.p + (still ? 0 : t / 1000) * d.v)) * (0.35 + d.r * 0.65);
-        const a = d.a + rot * (1.2 - d.r);
-        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d.r * R, cx + Math.sin(a) * d.r * R, d.s * dpr, 0, 7); ctx.fill();
-      }
-      ctx.globalAlpha = 1; ctx.shadowBlur = 0;
-      if (!still) raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [color]);
+// Pulse theme: smooth full ring
+function RingFull({ pct, color, value, unit, label, onClick }) {
+  const p = Math.max(0, Math.min(100, pct ?? 0));
   return (
-    <div className="t-orb">
-      <canvas ref={ref} />
+    <button className="t-ring" onClick={onClick}>
+      <div className="t-ring-box">
+        <svg viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="50" className="t-ring-track" />
+          {p > 0 && <circle cx="60" cy="60" r="50" className="t-ring-val" stroke={color} style={{ filter: `drop-shadow(0 0 5px ${color}66)` }} pathLength="100" strokeDasharray={`${p} 100`} transform="rotate(-90 60 60)" />}
+        </svg>
+        <div><b>{value}</b>{unit && <em>{unit}</em>}</div>
+      </div>
+      <span>{label} <Icon name="chev" size={12} stroke={2.6} /></span>
+    </button>
+  );
+}
+
+function Orb({ style, color, value, unit, label, sub, subColor }) {
+  return (
+    <div className={`t-orb s-${style}`}>
+      <ParticleOrb style={style} color={color} />
       <div>
         <b>{value}<em>{unit}</em></b>
         <span>{label}</span>
@@ -86,13 +77,13 @@ function Orb({ color, value, unit, label, sub, subColor }) {
 }
 
 // curved gauge with a colour sweep and a marker
-function Gauge({ value, min, max, stops, title, big, sub, subColor, lo, hi }) {
-  const A0 = 215, A1 = -35, N = 70, R = 92, cx = 120, cy = 118;
+function Gauge({ value, min, max, stops, title, big, sub, subColor, lo, hi, smooth }) {
+  const A0 = 215, A1 = -35, N = smooth ? 70 : 40, R = 92, cx = 120, cy = 118;
   const pt = (deg, r = R) => [cx + r * Math.cos((deg * Math.PI) / 180), cy - r * Math.sin((deg * Math.PI) / 180)];
   const segs = Array.from({ length: N }, (_, i) => {
-    const a = lerp(A0, A1, i / N), b = lerp(A0, A1, (i + 1) / N) + 0.6;
+    const a = lerp(A0, A1, i / N), b = lerp(A0, A1, (i + (smooth ? 1.08 : 0.7)) / N);
     const [x1, y1] = pt(a), [x2, y2] = pt(b);
-    return <path key={i} d={`M${x1},${y1} A${R},${R} 0 0 1 ${x2},${y2}`} stroke={mix(stops, i / N)} strokeWidth="7" fill="none" />;
+    return <path key={i} d={`M${x1},${y1} A${R},${R} 0 0 1 ${x2},${y2}`} stroke={mix(stops, i / N)} strokeWidth={smooth ? 7 : 10} fill="none" />;
   });
   const t = value == null ? null : Math.max(0, Math.min(1, (value - min) / (max - min)));
   const ma = t == null ? null : lerp(A0, A1, t);
@@ -139,8 +130,35 @@ function TickSlider({ value, range = 10 }) {
   );
 }
 
-// striped bar growing left or right from the middle
+// row of blocks: from the middle out for +/- differences
+const BLOCKS = 24;
+function Blocks({ from, to, color }) {
+  return (
+    <div className="t-blocks">
+      {Array.from({ length: BLOCKS }, (_, i) => {
+        const lit = i >= from && i < to;
+        return <i key={i} style={lit ? { background: color, boxShadow: `0 0 6px ${color}55` } : undefined} />;
+      })}
+    </div>
+  );
+}
+
 function DevBar({ label, diff }) {
+  const pos = diff >= 0, n = Math.min(BLOCKS / 2, Math.round((Math.abs(diff) / 50) * (BLOCKS / 2)));
+  const half = BLOCKS / 2;
+  return (
+    <div className="t-dev">
+      <div><span>{label}</span><b style={{ color: pos ? C.teal : C.orange }}>{pos ? "+" : "−"}{Math.abs(diff).toFixed(0)}%</b></div>
+      <div className="t-blocks-wrap">
+        <Blocks from={pos ? half : half - n} to={pos ? half + n : half} color={pos ? C.teal : C.orange} />
+        <u className="t-blocks-mid" />
+      </div>
+    </div>
+  );
+}
+
+// Pulse theme: striped bars
+function HatchDev({ label, diff }) {
   const pos = diff >= 0, w = Math.min(50, (Math.abs(diff) / 50) * 50);
   return (
     <div className="t-dev">
@@ -152,8 +170,7 @@ function DevBar({ label, diff }) {
     </div>
   );
 }
-
-function ZoneBar({ label, pct, ms, color }) {
+function HatchZone({ label, pct, ms, color }) {
   return (
     <div className="t-zone">
       <div><span>{label} <em style={{ color }}>{Math.round(pct)}%</em></span><b>{hms(ms)}</b></div>
@@ -162,9 +179,27 @@ function ZoneBar({ label, pct, ms, color }) {
   );
 }
 
+function ZoneBar({ label, pct, ms, color }) {
+  return (
+    <div className="t-zone">
+      <div><span>{label} <em style={{ color }}>{Math.round(pct)}%</em></span><b>{hms(ms)}</b></div>
+      <Blocks from={0} to={Math.round((pct / 100) * BLOCKS)} color={color} />
+    </div>
+  );
+}
+
 // ---------- page ----------
-export default function TrackerDashboard({ history, devices, devOnline, latest, sensors, garden, alerts, now, onOpenSensor, onPage }) {
+export default function TrackerDashboard({ variant = "track", history, devices, devOnline, latest, sensors, garden, alerts, now, onOpenSensor, onPage }) {
   const [range, setRange] = useState(3600);
+  const [orbStyle, setOrbStyle] = useState(() => {
+    const s = new URLSearchParams(location.search).get("orb") || localStorage.getItem("fs-orb");
+    return ORB_STYLES.some(o => o.id === s) ? s : "drop";
+  });
+  const pickOrb = id => { setOrbStyle(id); try { localStorage.setItem("fs-orb", id); } catch {} };
+  // Pulse = the earlier look: smooth rings, plain sphere, striped bars, no effect options
+  const pulse = variant === "pulse";
+  const R_ = pulse ? RingFull : Ring, Dev = pulse ? HatchDev : DevBar, Zone = pulse ? HatchZone : ZoneBar;
+  const orbNow = pulse ? "sphere" : orbStyle;
   const online = devices.filter(devOnline);
   const main = devices.find(d => d.full);
   const L = main && devOnline(main) ? latest : null;
@@ -223,19 +258,24 @@ export default function TrackerDashboard({ history, devices, devOnline, latest, 
     <div className="content trk">
       <div className="t-day">
         <button onClick={() => onPage("alerts")}><Icon name="bell" size={16} />{alerts.length}</button>
-        <div className="t-day-pill">TODAY</div>
+        <div className="t-day-pill">Today · {new Date(now).toLocaleDateString([], { month: "short", day: "numeric" })}</div>
         <div className="t-day-batt"><i className={online.length ? "on" : ""} />{online.length}/{devices.length} live</div>
       </div>
 
       <div className="t-grid">
         <section className="t-card t-rings">
-          <Ring pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`} label="Online" onClick={() => onPage("sensors")} />
-          <Ring pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
-          <Ring pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`} label="Online" onClick={() => onPage("sensors")} />
+          <R_ pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
         </section>
 
         <section className="t-card t-orbcard">
-          <Orb color={STATE[moistState(garden)]} value={garden == null ? "–" : Math.round(garden)} unit={garden == null ? "" : "%"}
+          {!pulse && <div className="t-orb-styles" role="tablist" aria-label="Moisture visual style">
+            {ORB_STYLES.map(o => (
+              <button key={o.id} role="tab" aria-selected={orbStyle === o.id} className={orbStyle === o.id ? "on" : ""} onClick={() => pickOrb(o.id)}>{o.label}</button>
+            ))}
+          </div>}
+          <Orb style={orbNow} color={STATE[moistState(garden)]} value={garden == null ? "–" : Math.round(garden)} unit={garden == null ? "" : "%"}
             label="Garden moisture" sub={orbSub} subColor={STATE[moistState(garden)]} />
           <TickSlider value={slope} />
         </section>
@@ -243,7 +283,7 @@ export default function TrackerDashboard({ history, devices, devOnline, latest, 
         <section className="t-card t-insight">
           <div className="t-insight-box">
             <div><b>{insight.title}</b><p>{insight.text}</p></div>
-            <span className="t-count"><Icon name="check" size={14} stroke={2.6} />{alerts.length}</span>
+            <span className={`t-count${pulse ? " plain" : ""}`} title={`${alerts.length} alert${alerts.length === 1 ? "" : "s"}`}><Icon name={pulse ? "check" : "leaf"} size={pulse ? 14 : 16} stroke={pulse ? 2.6 : 2.2} />{alerts.length}</span>
           </div>
           <div className="t-monitors">
             <button className="t-mon" onClick={() => main && onOpenSensor(main.id)}>
@@ -260,7 +300,7 @@ export default function TrackerDashboard({ history, devices, devOnline, latest, 
         </section>
 
         <section className="t-card t-gaugecard">
-          <Gauge value={L?.ph} min={4} max={9} title="Soil pH" big={L?.ph != null ? L.ph.toFixed(1) : "–"} lo="4.0" hi="9.0"
+          <Gauge smooth={pulse} value={L?.ph} min={4} max={9} title="Soil pH" big={L?.ph != null ? L.ph.toFixed(1) : "–"} lo="4.0" hi="9.0"
             stops={[[0, [255, 59, 78]], [0.25, [255, 155, 26]], [0.4, [37, 224, 90]], [0.6, [37, 224, 90]], [0.8, [255, 208, 0]], [1, [154, 108, 255]]]}
             sub={L?.ph == null ? "no main sensor" : phOk ? "OPTIMAL" : L.ph < 5.5 ? "ACIDIC" : "ALKALINE"} subColor={phOk ? C.green : C.orange} />
         </section>
@@ -294,15 +334,15 @@ export default function TrackerDashboard({ history, devices, devOnline, latest, 
 
         <section className="t-card">
           <div className="t-head"><span>Vs garden average</span></div>
-          {liveSensors.map(d => <DevBar key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
+          {liveSensors.map(d => <Dev key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
           {!liveSensors.length && <p className="t-empty">No sensors live right now.</p>}
         </section>
 
         <section className="t-card">
           <div className="t-head"><span>Moisture zones · last hour</span></div>
-          <ZoneBar label="Wet (>70%)" pct={zones[0].pct} ms={zones[0].ms} color={C.blue} />
-          <ZoneBar label="Good (30–70%)" pct={zones[1].pct} ms={zones[1].ms} color={C.green} />
-          <ZoneBar label="Dry (<30%)" pct={zones[2].pct} ms={zones[2].ms} color={C.orange} />
+          <Zone label="Wet (>70%)" pct={zones[0].pct} ms={zones[0].ms} color={C.blue} />
+          <Zone label="Good (30–70%)" pct={zones[1].pct} ms={zones[1].ms} color={C.green} />
+          <Zone label="Dry (<30%)" pct={zones[2].pct} ms={zones[2].ms} color={C.orange} />
         </section>
 
         <section className="t-card t-acts">
