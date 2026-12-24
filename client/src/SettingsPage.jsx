@@ -1,9 +1,8 @@
 import Icon from "./icons.jsx";
 import ParticleOrb from "./ParticleOrb.jsx";
 import { Ring, Gauge, Bar } from "./TrackerDashboard.jsx";
-import { THEMES, ACCENTS, RINGS, ORBS, BARS, GAUGES, MOTION } from "./settings.js";
+import { THEMES, MODES, GLASS, GLASS_BGS, ACCENTS, RINGS, ORBS, BARS, GAUGES, MOTION, paletteFor, accentColor } from "./settings.js";
 
-const PH_STOPS = [[0, [255, 59, 78]], [0.25, [255, 155, 26]], [0.4, [62, 224, 127]], [0.6, [62, 224, 127]], [0.8, [255, 208, 0]], [1, [154, 108, 255]]];
 
 // one choosable option: a preview on top, its name underneath
 function Tile({ on, onPick, label, desc, children, wide }) {
@@ -50,9 +49,11 @@ function ThemeMock({ id, accent }) {
 }
 
 export default function SettingsPage({ settings: s, set, reset }) {
-  const accent = ACCENTS.find(a => a.id === s.accent)?.color ?? "#3ee07f";
+  const accent = accentColor(s) ?? "#3ee07f";
+  const K = paletteFor(s);
   const light = s.theme === "classic";
   const still = s.motion === "off";
+  const white = !light && s.mode === "white";
 
   return (
     <div className="content settings">
@@ -72,11 +73,51 @@ export default function SettingsPage({ settings: s, set, reset }) {
         ))}
       </Section>
 
-      <Section title="Accent colour" hint={light ? "Used by the dark themes." : "Glows, borders and highlights."} dim={light}>
+      <Section title="Mode" hint={light ? "For the Tracker and Pulse themes." : "Black or white version of the same design."} dim={light}>
+        {MODES.map(m => (
+          <Tile key={m.id} on={s.mode === m.id} onPick={() => set("mode", m.id)} label={m.label} desc={m.id === "dark" ? "Dark background, light text" : "White background, dark text"} wide>
+            <div className={`mk-mode ${m.id}`}>
+              <ThemeMock id={s.theme === "pulse" ? "pulse" : "track"} accent={accent} />
+            </div>
+          </Tile>
+        ))}
+      </Section>
+
+      <Section title="Glass effect" hint="Frosted, see-through cards over a soft colourful background.">
+        {GLASS.map(gl => (
+          <Tile key={gl.id} on={s.glass === gl.id} onPick={() => set("glass", gl.id)} label={gl.label}
+            desc={gl.id === "on" ? `Transparency ${s.glassAlpha}%` : "Solid cards"} wide>
+            <div className={`st-glassprev${gl.id === "on" ? " on" : ""}`} style={{ "--a": accent, "--ga": gl.id === "on" ? 1 - s.glassAlpha / 100 : 1 }}>
+              <i /><i /><i />
+              <div className="st-glasscard"><b>Glass</b><span /><span /></div>
+            </div>
+          </Tile>
+        ))}
+        {s.glass === "on" && (
+          <div className="st-slider">
+            <label htmlFor="glass-alpha">Transparency</label>
+            <input id="glass-alpha" type="range" min="0" max="100" step="1" value={s.glassAlpha} onChange={e => set("glassAlpha", +e.target.value)} />
+            <b>{s.glassAlpha}%</b>
+            <small>0 = solid · 100 = fully clear</small>
+          </div>
+        )}
+        {s.glass === "on" && GLASS_BGS.map(g => (
+          <Tile key={g.id} on={s.glassBg === g.id} onPick={() => set("glassBg", g.id)} label={g.label} desc={g.id === "plain" ? "No colour" : "Background"}>
+            <div className="st-gbg" style={Object.fromEntries([0, 1, 2, 3].map(i => [`--c${i + 1}`, !g.c[i] ? "transparent" : g.c[i] === "A" ? accent : g.c[i]]))} />
+          </Tile>
+        ))}
+      </Section>
+
+      <Section title="Accent colour" hint="Default keeps the usual colours. Any other colour paints the whole app, charts included, in shades of it.">
         {ACCENTS.map(a => (
-          <Tile key={a.id} on={s.accent === a.id} onPick={() => set("accent", a.id)} label={a.label}>
-            <div className="st-acc" style={{ "--a": a.color }}>
-              <i />
+          <Tile key={a.id} on={s.accent === a.id} onPick={() => set("accent", a.id)} label={a.label} desc={a.multi ? "Multi-colour" : a.custom ? s.custom.toUpperCase() : undefined}>
+            <div className="st-acc" style={{ "--a": a.custom ? s.custom : a.color }}>
+              {a.custom
+                ? <label className="st-picker" onClick={e => e.stopPropagation()} title="Pick any colour">
+                    <input type="color" value={s.custom} onChange={e => { set("custom", e.target.value); set("accent", "custom"); }} />
+                    <Icon name="palette" size={18} />
+                  </label>
+                : <i className={a.multi ? "multi" : ""} />}
               <span><u />Dashboard</span>
             </div>
           </Tile>
@@ -86,7 +127,7 @@ export default function SettingsPage({ settings: s, set, reset }) {
       <Section title="Ring style" hint={light ? "Used by the dark themes." : "The three rings at the top of the dashboard."} dim={light}>
         {RINGS.map(r => (
           <Tile key={r.id} on={s.ring === r.id} onPick={() => set("ring", r.id)} label={r.label}>
-            <div className="st-ring"><Ring preview kind={r.id} pct={72} color={accent} value={72} unit="%" /></div>
+            <div className="st-ring"><Ring preview kind={r.id} pct={72} color={K.c.green} value={72} unit="%" /></div>
           </Tile>
         ))}
       </Section>
@@ -94,7 +135,7 @@ export default function SettingsPage({ settings: s, set, reset }) {
       <Section title="Moisture effect" hint={light ? "Used by the dark themes." : "The particle visual for garden moisture."} dim={light}>
         {ORBS.map(o => (
           <Tile key={o.id} on={s.orb === o.id} onPick={() => set("orb", o.id)} label={o.label}>
-            <div className="st-orb"><ParticleOrb style={o.id} color={accent} density={0.35} still={still} /></div>
+            <div className="st-orb"><ParticleOrb style={o.id} color={accent} density={0.35} still={still} light={white} /></div>
           </Tile>
         ))}
       </Section>
@@ -103,7 +144,7 @@ export default function SettingsPage({ settings: s, set, reset }) {
         {BARS.map(b => (
           <Tile key={b.id} on={s.bars === b.id} onPick={() => set("bars", b.id)} label={b.label}>
             <div className="st-bars">
-              {[66, 38, 18].map((w, i) => <Bar key={i} kind={b.id} width={w} color={[accent, "#1a9bf0", "#ff9b1a"][i]} />)}
+              {[66, 38, 18].map((w, i) => <Bar key={i} kind={b.id} width={w} color={[K.state.good, K.state.wet, K.state.dry][i]} />)}
             </div>
           </Tile>
         ))}
@@ -112,7 +153,7 @@ export default function SettingsPage({ settings: s, set, reset }) {
       <Section title="Gauge style" hint={light ? "Used by the dark themes." : "The soil pH gauge."} dim={light}>
         {GAUGES.map(g => (
           <Tile key={g.id} on={s.gauge === g.id} onPick={() => set("gauge", g.id)} label={g.label}>
-            <div className="st-gauge"><Gauge kind={g.id} value={6.4} min={4} max={9} stops={PH_STOPS} title="pH" big="6.4" lo="4" hi="9" sub="" /></div>
+            <div className="st-gauge"><Gauge kind={g.id} value={6.4} min={4} max={9} stops={K.phStops} title="pH" big="6.4" lo="4" hi="9" sub="" /></div>
           </Tile>
         ))}
       </Section>
@@ -120,7 +161,7 @@ export default function SettingsPage({ settings: s, set, reset }) {
       <Section title="Animations" hint="Turn off to keep the particle effects still and save battery.">
         {MOTION.map(m => (
           <Tile key={m.id} on={s.motion === m.id} onPick={() => set("motion", m.id)} label={m.label} desc={m.id === "on" ? "Particles drift and twinkle" : "Everything stays still"}>
-            <div className="st-orb small"><ParticleOrb style="sphere" color={accent} density={0.25} still={m.id === "off"} /></div>
+            <div className="st-orb small"><ParticleOrb style="sphere" color={accent} density={0.25} still={m.id === "off"} light={white} /></div>
           </Tile>
         ))}
       </Section>

@@ -5,7 +5,8 @@ import SensorsPage from "./SensorsPage.jsx";
 import Dashboard, { AlertList } from "./Dashboard.jsx";
 import TrackerDashboard from "./TrackerDashboard.jsx";
 import SettingsPage from "./SettingsPage.jsx";
-import { useSettings } from "./settings.js";
+import GardenDesigner from "./GardenDesigner.jsx";
+import { useSettings, paletteFor } from "./settings.js";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
 import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather } from "./garden.js";
@@ -13,8 +14,9 @@ import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather } from "./garden.
 const ARView = lazy(() => import("./ARView.jsx"));
 
 const PAGES = [
-  { id: "dash",    label: "Dashboard",  icon: "home" },
-  { id: "map",     label: "Garden Map", icon: "map" },
+  { id: "dash",     label: "Dashboard", icon: "home" },
+  { id: "designer", label: "Designer",  icon: "plan" },
+  { id: "map",      label: "Map",       icon: "map" },
   { id: "sensors", label: "Sensors",    icon: "sensor" },
   { id: "alerts",  label: "Alerts",     icon: "bell" },
 ];
@@ -152,29 +154,28 @@ export default function App() {
           </button>
           <div className="rail-mid">
             {PAGES.map(p => (
-              <button key={p.id} className={`rail-btn${page === p.id ? " active" : ""}`} onClick={() => go(p.id)} title={p.label}>
-                <Icon name={p.icon} size={22} />
-                {p.id === "alerts" && alerts.length > 0 && <em className={crit ? "crit" : ""}>{alerts.length}</em>}
+              <button key={p.id} className={`rail-item${page === p.id ? " active" : ""}`} onClick={() => go(p.id)} aria-current={page === p.id ? "page" : undefined}>
+                <span className={`rail-btn${page === p.id ? " active" : ""}`}>
+                  <Icon name={p.icon} size={22} />
+                  {p.id === "alerts" && alerts.length > 0 && <em className={crit ? "crit" : ""}>{alerts.length}</em>}
+                </span>
+                <small>{p.label}</small>
               </button>
             ))}
           </div>
           <div className="rail-bottom">
-            <button className={`rail-btn${page === "settings" ? " active" : ""}`} onClick={() => go("settings")} title="Settings"><Icon name="gear" size={22} /></button>
-            <button className="rail-btn" onClick={() => setArMode(true)} title="AR View"><Icon name="camera" size={22} /></button>
+            <button className={`rail-item${page === "settings" ? " active" : ""}`} onClick={() => go("settings")}>
+              <span className={`rail-btn${page === "settings" ? " active" : ""}`}><Icon name="gear" size={22} /></span><small>Settings</small>
+            </button>
+            <button className="rail-item" onClick={() => setArMode(true)}>
+              <span className="rail-btn"><Icon name="camera" size={22} /></span><small>AR view</small>
+            </button>
           </div>
         </nav>
 
         <div className="main">
           <div className="topbar">
             <div className="tb-brand"><b>FloraSense</b><small>{greeting(new Date(now).getHours())}</small></div>
-            <div className="tb-pills">
-              {ALL_PAGES.map(p => (
-                <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => go(p.id)}>
-                  {page === p.id && <i />}{p.label}
-                  {p.id === "alerts" && alerts.length > 0 && <em className={crit ? "crit" : ""}>{alerts.length}</em>}
-                </button>
-              ))}
-            </div>
             <div className="topbar-right">
               {weather ? (
                 <div className="tb-weather">
@@ -206,7 +207,9 @@ export default function App() {
             </div>
           ) : page === "sensors" ? (
             <SensorsPage history={history} devices={devices} devOnline={devOnline} now={now}
-              selected={picked} onSelect={setPicked} />
+              selected={picked} onSelect={setPicked} accent={paletteFor(settings).metric} />
+          ) : page === "designer" ? (
+            <GardenDesigner devices={devices} devOnline={devOnline} />
           ) : page === "settings" ? (
             <SettingsPage settings={settings} set={setSetting} reset={resetSettings} />
           ) : page === "alerts" ? (
@@ -237,7 +240,7 @@ export default function App() {
           <nav>
             {PAGES.map(p => (
               <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => go(p.id)}>
-                <Icon name={p.icon} size={22} /><span>{p.label === "Garden Map" ? "Map" : p.label}</span>
+                <Icon name={p.icon} size={22} /><span>{p.label}</span>
                 {p.id === "alerts" && alerts.length > 0 && <em>{alerts.length}</em>}
               </button>
             ))}

@@ -64,7 +64,7 @@ function outline(ctx, style, cx, cy, R) {
   ctx.closePath();
 }
 
-export default function ParticleOrb({ style = "drop", color, still: stillProp = false, density = 1 }) {
+export default function ParticleOrb({ style = "drop", color, still: stillProp = false, density = 1, light = false }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current, ctx = cv.getContext("2d");
@@ -83,10 +83,12 @@ export default function ParticleOrb({ style = "drop", color, still: stillProp = 
 
       // soft body of the shape
       const g = ctx.createRadialGradient(c, c + (style === "drop" ? R * 0.25 : 0), R * 0.1, c, c, R);
-      g.addColorStop(0, "rgba(0,0,0,0.92)"); g.addColorStop(0.65, "rgba(0,0,0,0.55)"); g.addColorStop(1, color + "50");
+      // light mode: a pale body with a tinted rim instead of a dark one
+      if (light) { g.addColorStop(0, "rgba(255,255,255,0.95)"); g.addColorStop(0.65, "rgba(255,255,255,0.7)"); g.addColorStop(1, color + "45"); }
+      else { g.addColorStop(0, "rgba(0,0,0,0.92)"); g.addColorStop(0.65, "rgba(0,0,0,0.55)"); g.addColorStop(1, color + "50"); }
       outline(ctx, style, c, c, R); ctx.fillStyle = g; ctx.fill();
 
-      ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 6 * dpr;
+      ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = (light ? 3 : 6) * dpr;
       const rot = sec / 60;
       for (const d of dots) {
         let x, y, a = 1;
@@ -109,8 +111,8 @@ export default function ParticleOrb({ style = "drop", color, still: stillProp = 
       ctx.globalAlpha = 1; ctx.shadowBlur = 0;
       if (!still) raf = requestAnimationFrame(draw);
     };
-    raf = requestAnimationFrame(draw);
+    draw(performance.now());          // paint straight away, then keep animating
     return () => cancelAnimationFrame(raf);
-  }, [style, color, stillProp, density]);
+  }, [style, color, stillProp, density, light]);
   return <canvas ref={ref} />;
 }

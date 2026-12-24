@@ -1,0 +1,42 @@
+// Plant library for the Garden Designer. s = recommended spacing between plants, in centimetres.
+export const PLANT_GROUPS = ["Vegetables", "Herbs", "Fruit", "Flowers"];
+
+export const PLANTS = [
+  { id: "tomato",     name: "Tomato",      icon: "🍅", color: "#e5533d", s: 60,  group: "Vegetables" },
+  { id: "pepper",     name: "Bell pepper", icon: "🫑", color: "#3fa34d", s: 45,  group: "Vegetables" },
+  { id: "chili",      name: "Chili",       icon: "🌶️", color: "#d63a2f", s: 40,  group: "Vegetables" },
+  { id: "eggplant",   name: "Eggplant",    icon: "🍆", color: "#7b4bb5", s: 60,  group: "Vegetables" },
+  { id: "cucumber",   name: "Cucumber",    icon: "🥒", color: "#4caf50", s: 45,  group: "Vegetables" },
+  { id: "zucchini",   name: "Zucchini",    icon: "🥒", color: "#2e7d32", s: 90,  group: "Vegetables" },
+  { id: "pumpkin",    name: "Pumpkin",     icon: "🎃", color: "#f08c1d", s: 150, group: "Vegetables" },
+  { id: "lettuce",    name: "Lettuce",     icon: "🥬", color: "#8bc34a", s: 30,  group: "Vegetables" },
+  { id: "spinach",    name: "Spinach",     icon: "🥬", color: "#2f8f3a", s: 15,  group: "Vegetables" },
+  { id: "cabbage",    name: "Cabbage",     icon: "🥬", color: "#9ccc65", s: 50,  group: "Vegetables" },
+  { id: "broccoli",   name: "Broccoli",    icon: "🥦", color: "#388e3c", s: 45,  group: "Vegetables" },
+  { id: "carrot",     name: "Carrot",      icon: "🥕", color: "#f28c28", s: 8,   group: "Vegetables" },
+  { id: "radish",     name: "Radish",      icon: "🌱", color: "#e0507a", s: 5,   group: "Vegetables" },
+  { id: "onion",      name: "Onion",       icon: "🧅", color: "#c98b4f", s: 10,  group: "Vegetables" },
+  { id: "garlic",     name: "Garlic",      icon: "🧄", color: "#d9cfc0", s: 12,  group: "Vegetables" },
+  { id: "potato",     name: "Potato",      icon: "🥔", color: "#b08850", s: 35,  group: "Vegetables" },
+  { id: "beans",      name: "Beans",       icon: "🫘", color: "#6d8b3a", s: 15,  group: "Vegetables" },
+  { id: "peas",       name: "Peas",        icon: "🫛", color: "#7cb342", s: 8,   group: "Vegetables" },
+  { id: "corn",       name: "Sweet corn",  icon: "🌽", color: "#f2c230", s: 30,  group: "Vegetables" },
+  { id: "basil",      name: "Basil",       icon: "🌿", color: "#43a047", s: 25,  group: "Herbs" },
+  { id: "mint",       name: "Mint",        icon: "🌿", color: "#26a69a", s: 45,  group: "Herbs" },
+  { id: "coriander",  name: "Coriander",   icon: "🌿", color: "#66bb6a", s: 20,  group: "Herbs" },
+  { id: "parsley",    name: "Parsley",     icon: "🌿", color: "#558b2f", s: 20,  group: "Herbs" },
+  { id: "rosemary",   name: "Rosemary",    icon: "🌿", color: "#5b7f6a", s: 60,  group: "Herbs" },
+  { id: "aloe",       name: "Aloe vera",   icon: "🪴", color: "#6aa57a", s: 45,  group: "Herbs" },
+  { id: "strawberry", name: "Strawberry",  icon: "🍓", color: "#e53950", s: 35,  group: "Fruit" },
+  { id: "watermelon", name: "Watermelon",  icon: "🍉", color: "#3e9b4f", s: 100, group: "Fruit" },
+  { id: "lemon",      name: "Lemon tree",  icon: "🍋", color: "#e9c824", s: 400, group: "Fruit" },
+  { id: "orange",     name: "Orange tree", icon: "🍊", color: "#f39220", s: 450, group: "Fruit" },
+  { id: "mango",      name: "Mango tree",  icon: "🥭", color: "#f5a524", s: 800, group: "Fruit" },
+  { id: "rose",       name: "Rose",        icon: "🌹", color: "#d6336c", s: 60,  group: "Flowers" },
+  { id: "sunflower",  name: "Sunflower",   icon: "🌻", color: "#f4b400", s: 45,  group: "Flowers" },
+  { id: "marigold",   name: "Marigold",    icon: "🌼", color: "#f59f00", s: 25,  group: "Flowers" },
+  { id: "tulip",      name: "Tulip",       icon: "🌷", color: "#e64980", s: 12,  group: "Flowers" },
+  { id: "hibiscus",   name: "Hibiscus",    icon: "🌺", color: "#e03131", s: 90,  group: "Flowers" },
+];
+
+export const plantById = Object.fromEntries(PLANTS.map(p => [p.id, p]));

@@ -40,6 +40,40 @@ const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 
 const app = express();
 app.use(cors());
+// ---- Garden designer plans (beds, plants, sensor spots), metres on a flat plan ----
+// Registered before the global JSON parser so a big plan can use a larger body limit.
+const PLAN_FILE = path.join(DATA_DIR, "plan.json");
+const num = (v, lo, hi, d = 0) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+const str = (v, n, d = "") => String(v ?? d).slice(0, n);
+function cleanPlan(p) {
+  const gardens = (Array.isArray(p?.gardens) ? p.gardens : []).slice(0, 10).map(g => {
+    const w = num(g.w, 1, 200, 10), h = num(g.h, 1, 200, 6);
+    const sensors = {};
+    for (const [id, q] of Object.entries(g.sensors && typeof g.sensors === "object" ? g.sensors : {}).slice(0, 50))
+      sensors[str(id, 32)] = { x: num(q?.x, 0, w), y: num(q?.y, 0, h) };
+    return {
+      id: str(g.id, 20), name: str(g.name, 40, "Garden"), w, h,
+      beds: (Array.isArray(g.beds) ? g.beds : []).slice(0, 150).map(b => ({
+        id: str(b.id, 20), name: str(b.name, 40, "Bed"), x: num(b.x, 0, w), y: num(b.y, 0, h), w: num(b.w, 0.1, w, 1), h: num(b.h, 0.1, h, 1),
+      })),
+      plants: (Array.isArray(g.plants) ? g.plants : []).slice(0, 4000).map(q => ({
+        id: str(q.id, 20), type: str(q.type, 24), x: num(q.x, 0, w), y: num(q.y, 0, h), s: num(q.s, 0.05, 20, 0.5),
+      })),
+      sensors,
+    };
+  });
+  return { gardens, current: str(p?.current, 20) };
+}
+app.get("/api/plan", (req, res) => {
+  try { res.json(JSON.parse(fs.readFileSync(PLAN_FILE, "utf8"))); }
+  catch { res.json({ gardens: [], current: "" }); }
+});
+app.put("/api/plan", express.json({ limit: "512kb" }), (req, res) => {
+  const plan = cleanPlan(req.body);
+  fs.writeFile(PLAN_FILE, JSON.stringify(plan), () => {});
+  res.json({ ok: true });
+});
+
 app.use(express.json({ limit: "64kb" }));
 
 // ---- ESP32 posts here ----

@@ -4,5 +4,7 @@ import App from "./App.jsx";
 import "./styles.css";
 import "./theme.css";
 import "./tracker.css";
+import "./designer.css";
+import "./glass.css";
 
 createRoot(document.getElementById("root")).render(<App />);

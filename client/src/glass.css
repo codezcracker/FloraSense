@@ -1,0 +1,95 @@
+/* ============ Glass effect (body.glassy) — frosted, see-through surfaces ============ */
+/* --glass-a comes from Settings: 1 = solid, 0 = fully clear */
+body.glassy {
+  --glass-rgb: 24, 27, 31;           /* dark themes: smoky glass */
+  --row-rgb: 255, 255, 255; --row-a: 0.05;
+  --edge: rgba(255, 255, 255, 0.14); --shine-top: rgba(255, 255, 255, 0.22);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+}
+body.glassy.white, body.glassy:not(.track) {
+  --glass-rgb: 255, 255, 255;        /* white and light themes: milky glass */
+  --row-rgb: 255, 255, 255; --row-a: 0.45;
+  --edge: rgba(255, 255, 255, 0.7); --shine-top: rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 10px 30px rgba(30, 50, 70, 0.12);
+}
+
+/* something colourful behind the glass, tinted by the accent */
+body.glassy .bg {
+  background:
+    radial-gradient(38% 34% at 12% 8%, color-mix(in srgb, var(--gb1, var(--accent)) 55%, transparent) 0%, transparent 72%),
+    radial-gradient(34% 40% at 88% 18%, color-mix(in srgb, var(--gb2, var(--accent)) 42%, transparent) 0%, transparent 72%),
+    radial-gradient(42% 38% at 72% 92%, color-mix(in srgb, var(--gb3, var(--accent)) 32%, transparent) 0%, transparent 72%),
+    radial-gradient(36% 36% at 18% 86%, color-mix(in srgb, var(--gb4, var(--accent)) 26%, transparent) 0%, transparent 72%),
+    #07090b !important;
+  background-size: 140% 140% !important;
+  animation: glass-drift 38s ease-in-out infinite alternate;
+}
+body.glassy.white .bg, body.glassy:not(.track) .bg {
+  background:
+    radial-gradient(38% 34% at 12% 8%, color-mix(in srgb, var(--gb1, var(--accent)) 45%, transparent) 0%, transparent 72%),
+    radial-gradient(34% 40% at 88% 18%, color-mix(in srgb, var(--gb2, var(--accent)) 30%, transparent) 0%, transparent 72%),
+    radial-gradient(42% 38% at 72% 92%, color-mix(in srgb, var(--gb3, var(--accent)) 28%, transparent) 0%, transparent 72%),
+    radial-gradient(36% 36% at 18% 86%, color-mix(in srgb, var(--gb4, var(--accent)) 28%, transparent) 0%, transparent 72%),
+    #eef2f6 !important;
+  background-size: 140% 140% !important;
+}
+body.glassy.glass-plain .bg { background: #07090b !important; animation: none; }
+body.glassy.glass-plain.white .bg, body.glassy.glass-plain:not(.track) .bg { background: #eef2f6 !important; }
+.st-gbg { position: absolute; inset: 0; background:
+  radial-gradient(55% 50% at 15% 15%, var(--c1) 0%, transparent 70%), radial-gradient(50% 55% at 85% 20%, var(--c2) 0%, transparent 70%),
+  radial-gradient(55% 50% at 75% 90%, var(--c3) 0%, transparent 70%), radial-gradient(50% 50% at 15% 85%, var(--c4) 0%, transparent 70%), #07090b; }
+body.white .st-gbg, body:not(.track) .st-gbg { background-color: #eef2f6; }
+.st-gbg::after { content: ""; position: absolute; left: 22%; right: 22%; top: 28%; bottom: 28%; border-radius: 10px;
+  background: rgba(var(--glass-rgb, 24, 27, 31), .35); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.25); }
+@keyframes glass-drift { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+
+/* the glass surfaces */
+body.glassy .t-card, body.glassy .glass, body.glassy .l-card, body.glassy .st-sec, body.glassy .dz-card,
+body.glassy .rail-logo, body.glassy .rail-btn:not(.active), body.glassy .tb-icon, body.glassy .tb-weather, body.glassy .t-day-pill,
+body.glassy .wbar nav, body.glassy .wbar > button, body.glassy .gpanel, body.glassy .sp-list, body.glassy .sp-head {
+  background: rgba(var(--glass-rgb), var(--glass-a)) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--edge) !important;
+  box-shadow: inset 0 1px 0 var(--shine-top), inset 0 0 0 1px rgba(255, 255, 255, 0.03), var(--glass-shadow) !important;
+}
+/* a soft light streak across the top edge, like curved glass (part of the background, under the content) */
+body.glassy .t-card, body.glassy .st-sec, body.glassy .dz-card, body.glassy .glass, body.glassy .l-card, body.glassy.white .t-orbcard, body.glassy .t-orbcard {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0) 40%), rgba(var(--glass-rgb), var(--glass-a)) !important;
+}
+body.glassy .t-card::before { display: none; }
+
+/* rows inside cards: a lighter film instead of a solid block */
+body.glassy .t-insight-box, body.glassy .t-mon, body.glassy .t-act, body.glassy .t-dev, body.glassy .t-zone, body.glassy .t-check,
+body.glassy .t-bars, body.glassy .t-chart, body.glassy .chart-stat, body.glassy .sp-item, body.glassy .l-alert, body.glassy .l-tile,
+body.glassy .l-sens, body.glassy .grow, body.glassy .gavg, body.glassy .t-actbtns button, body.glassy .dz-stats span, body.glassy .dz-li {
+  background: rgba(var(--row-rgb), var(--row-a)) !important;
+}
+body.glassy .dz { --dz-row: rgba(var(--row-rgb), var(--row-a)); --dz-field: rgba(var(--glass-rgb), calc(var(--glass-a) + 0.2)); }
+body.glassy .dz-canvas { background: rgba(var(--glass-rgb), calc(var(--glass-a) * 0.6)); }
+body.glassy .st-prev { background: rgba(var(--glass-rgb), 0.35); }
+
+/* Settings: glass preview and transparency slider */
+.st-glassprev { position: absolute; inset: 0; overflow: hidden; background: #0b0e10; }
+body.white .st-glassprev, body:not(.track) .st-glassprev { background: #eef2f6; }
+.st-glassprev i { position: absolute; border-radius: 50%; filter: blur(2px); }
+.st-glassprev i:nth-child(1) { width: 110px; height: 110px; left: 12%; top: 10%; background: var(--a); }
+.st-glassprev i:nth-child(2) { width: 90px; height: 90px; right: 14%; top: 18%; background: #7c5cff; }
+.st-glassprev i:nth-child(3) { width: 80px; height: 80px; left: 42%; bottom: -20px; background: #20aaff; }
+.st-glasscard { position: absolute; left: 50%; top: 50%; width: 62%; height: 58%; transform: translate(-50%, -50%); border-radius: 14px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; background: rgb(24, 27, 31); border: 1px solid rgba(255, 255, 255, 0.12); color: #fff; }
+body.white .st-glasscard, body:not(.track) .st-glasscard { background: #fff; color: #11161a; border-color: rgba(0, 0, 0, 0.06); }
+.st-glassprev.on .st-glasscard { background: rgba(24, 27, 31, var(--ga)); -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(0, 0, 0, 0.3); }
+body.white .st-glassprev.on .st-glasscard, body:not(.track) .st-glassprev.on .st-glasscard { background: rgba(255, 255, 255, var(--ga)); border-color: rgba(255, 255, 255, 0.8); }
+.st-glasscard b { font-size: 13px; }
+.st-glasscard span { height: 8px; border-radius: 4px; background: currentColor; opacity: .25; }
+.st-glasscard span + span { width: 60%; }
+.st-slider { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 14px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--border); }
+.st-slider label { font-size: 14px; font-weight: 600; }
+.st-slider input { width: 100%; accent-color: var(--accent); }
+.st-slider b { font-size: 15px; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.st-slider small { grid-column: 2; font-size: 11px; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) { body.glassy .bg { animation: none; } }

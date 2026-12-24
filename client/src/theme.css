@@ -305,3 +305,27 @@ body { background: #e9efeb; color: var(--text); }
 .sp-tile[style*="e8c44a"] b { color: #b8931a; }
 .vis-thumb.t-classic { background: radial-gradient(circle at 50% 70%, #6fb33a 0 7px, transparent 8px), linear-gradient(150deg, #f4f7f4, #d7e4d9); }
 .vis-thumb.t-track { background: radial-gradient(circle, #0a0c0e 0 9px, #25e05a 10px 13px, #1a1d21 14px); border: 1px solid #2a2f35; }
+
+/* ---------- left menu with labels (the only navigation now) ---------- */
+.rail { overflow-y: auto; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
+.rail-mid, .rail-bottom { gap: 8px; }
+.rail-item { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 2px 0; background: none; border: 0; cursor: pointer; font: inherit; color: var(--muted); }
+.rail-item .rail-btn { width: 52px; height: 52px; }
+.rail-item small { font-size: 11px; font-weight: 500; letter-spacing: .2px; }
+.rail-item.active small { color: var(--text); font-weight: 700; }
+.rail-item:hover .rail-btn { transform: translateY(-1px); }
+.tb-brand { min-width: 0; }
+
+/* phones: bottom bar on every theme */
+@media (max-width: 760px) {
+  .wbar { display: flex; position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 60; gap: 8px; }
+  .main { padding-bottom: 96px; }
+  .wbar nav { flex: 1; display: flex; padding: 8px 2px; border-radius: 22px; background: rgba(255,255,255,0.95); border: 1px solid #e2e8e4;
+    box-shadow: 0 10px 30px rgba(40,60,50,0.15); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .wbar nav button { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0;
+    color: var(--muted); font: inherit; font-size: 10px; cursor: pointer; }
+  .wbar nav button.on { color: var(--accent); font-weight: 700; }
+  .wbar nav button em { position: absolute; top: -4px; left: 56%; font-style: normal; min-width: 16px; height: 16px; border-radius: 8px; background: #d9822b; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+  .wbar > button { width: 58px; border-radius: 22px; border: 1px solid #e2e8e4; background: #fff; color: var(--accent); display: grid; place-items: center; cursor: pointer; box-shadow: 0 10px 30px rgba(40,60,50,0.15); }
+}

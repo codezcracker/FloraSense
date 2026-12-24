@@ -17,13 +17,14 @@ function areaName(id) {
   } catch { return null; }
 }
 
-export default function SensorsPage({ history, devices, devOnline, now, selected, onSelect }) {
+export default function SensorsPage({ history, devices, devOnline, now, selected, onSelect, accent }) {
+  // a chosen accent colour paints every metric the same; Default keeps one colour per metric
   const [metric, setMetric] = useState("moisture");
   const [win, setWin] = useState(300);
 
   const dev = devices.find(d => d.id === selected) ?? devices[0];
   const rows = useMemo(() => (dev ? history.filter(r => r.device === dev.id) : []), [history, dev?.id]);
-  const has = METRICS.filter(m => rows.some(r => r[m.key] != null));
+  const has = METRICS.filter(m => rows.some(r => r[m.key] != null)).map(m => (accent ? { ...m, color: accent } : m));
   const sel = has.find(m => m.key === metric) ?? has[0];
   const last = rows[rows.length - 1];
 
@@ -62,7 +63,7 @@ export default function SensorsPage({ history, devices, devOnline, now, selected
                   <b>{d.id}</b>
                   <small>{d.full ? "Full soil sensor" : "Moisture sensor"} · {o ? "live" : ago(now - d.time)}</small>
                 </span>
-                <strong style={{ color: o ? moistureColor(d.moisture) : "var(--muted)" }}>
+                <strong style={{ color: !o ? "var(--muted)" : accent ?? moistureColor(d.moisture) }}>
                   {d.moisture == null ? "–" : `${Math.round(d.moisture)}%`}
                 </strong>
               </button>

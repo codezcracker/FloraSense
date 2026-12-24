@@ -2,13 +2,14 @@ import { useId, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, LabelList, CartesianGrid } from "recharts";
 import GardenMap from "./GardenMap.jsx";
 import ParticleOrb from "./ParticleOrb.jsx";
+import { paletteFor } from "./settings.js";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
 import { buckets, moistState, moistLabel, OFFLINE_AFTER } from "./garden.js";
 
 const C = { green: "#3ee07f", teal: "#1fd1a0", blue: "#1a9bf0", slate: "#7fa3bd", yellow: "#ffd000", orange: "#ff9b1a", red: "#ff3b4e", purple: "#9a6cff" };
 const STATE = { dry: C.orange, good: C.green, wet: C.blue, none: "#5b636b" };
-const scoreColor = s => (s == null ? "#5b636b" : s >= 67 ? C.green : s >= 34 ? C.yellow : C.red);
+const scoreColor = (s, c = C) => (s == null ? "#5b636b" : s >= 67 ? c.green : s >= 34 ? c.yellow : c.red);
 
 const lerp = (a, b, t) => a + (b - a) * t;
 function mix(stops, t) {   // stops: [[t, [r,g,b]], ...]
@@ -94,10 +95,10 @@ export function Ring({ kind = "gradient", pct, color, value, unit, label, onClic
   );
 }
 
-export function Orb({ style, color, value, unit, label, sub, subColor, still }) {
+export function Orb({ style, color, value, unit, label, sub, subColor, still, light }) {
   return (
     <div className={`t-orb s-${style}`}>
-      <ParticleOrb style={style} color={color} still={still} />
+      <ParticleOrb style={style} color={color} still={still} light={light} />
       <div>
         <b>{value}<em>{unit}</em></b>
         <span>{label}</span>
@@ -243,12 +244,12 @@ export function Bar({ kind = "blocks", left = 0, width, color, mid }) {
   );
 }
 
-function DevBar({ kind, label, diff }) {
+function DevBar({ kind, label, diff, posColor = C.teal, negColor = C.orange }) {
   const pos = diff >= 0, w = Math.min(50, (Math.abs(diff) / 50) * 50);
   return (
     <div className="t-dev">
-      <div><span>{label}</span><b style={{ color: pos ? C.teal : C.orange }}>{pos ? "+" : "−"}{Math.abs(diff).toFixed(0)}%</b></div>
-      <Bar kind={kind} left={pos ? 50 : 50 - w} width={w} color={pos ? C.teal : C.orange} mid />
+      <div><span>{label}</span><b style={{ color: pos ? posColor : negColor }}>{pos ? "+" : "−"}{Math.abs(diff).toFixed(0)}%</b></div>
+      <Bar kind={kind} left={pos ? 50 : 50 - w} width={w} color={pos ? posColor : negColor} mid />
     </div>
   );
 }
@@ -266,6 +267,8 @@ function ZoneBar({ kind, label, pct, ms, color }) {
 export default function TrackerDashboard({ settings, history, devices, devOnline, latest, sensors, garden, alerts, now, onOpenSensor, onPage }) {
   const [range, setRange] = useState(3600);
   const { theme, ring: ringStyle, orb: orbNow, bars, gauge, motion } = settings;
+  // K = colours for data visuals (multi-colour by default, or shades of the chosen accent)
+  const K = paletteFor(settings), KC = K.c, KS = K.state;
   const pulse = theme === "pulse";
   const R_ = Ring;
   const online = devices.filter(devOnline);
@@ -313,7 +316,7 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
   })), [history, range, Math.floor(now / 15000)]);
 
   const liveSensors = devices.filter(d => devOnline(d) && d.moisture != null);
-  const npk = L ? [["N", L.n, C.teal], ["P", L.p, C.blue], ["K", L.k, C.slate]] : [];
+  const npk = L ? [["N", L.n, KC.teal], ["P", L.p, KC.blue], ["K", L.k, KC.slate]] : [];
   const npkMax = Math.max(1, ...npk.map(x => x[1] ?? 0));
   const phOk = L?.ph != null && L.ph >= 5.5 && L.ph <= 7.0;
 
@@ -332,14 +335,14 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
 
       <div className="t-grid">
         <section className="t-card t-rings">
-          <R_ kind={ringStyle} pct={devices.length ? (online.length / devices.length) * 100 : 0} color={C.slate} value={`${online.length}/${devices.length}`} label="Online" onClick={() => onPage("sensors")} />
-          <R_ kind={ringStyle} pct={score} color={scoreColor(score)} value={score ?? "–"} unit={score == null ? "" : "%"} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
-          <R_ kind={ringStyle} pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={C.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ kind={ringStyle} pct={devices.length ? (online.length / devices.length) * 100 : 0} color={KC.slate} value={`${online.length}/${devices.length}`} label="Online" onClick={() => onPage("sensors")} />
+          <R_ kind={ringStyle} pct={score} color={scoreColor(score, KC)} value={score ?? "–"} unit={score == null ? "" : "%"} label="Soil score" onClick={() => main && onOpenSensor(main.id)} />
+          <R_ kind={ringStyle} pct={L?.temp != null ? (L.temp / 45) * 100 : 0} color={KC.blue} value={L?.temp != null ? L.temp.toFixed(1) : "–"} label="Soil temp" onClick={() => main && onOpenSensor(main.id)} />
         </section>
 
         <section className="t-card t-orbcard">
-          <Orb still={motion === "off"} style={orbNow} color={STATE[moistState(garden)]} value={garden == null ? "–" : Math.round(garden)} unit={garden == null ? "" : "%"}
-            label="Garden moisture" sub={orbSub} subColor={STATE[moistState(garden)]} />
+          <Orb light={settings.mode === "white"} still={motion === "off"} style={orbNow} color={KS[moistState(garden)]} value={garden == null ? "–" : Math.round(garden)} unit={garden == null ? "" : "%"}
+            label="Garden moisture" sub={orbSub} subColor={KS[moistState(garden)]} />
           <TickSlider value={slope} />
         </section>
 
@@ -364,8 +367,8 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
 
         <section className="t-card t-gaugecard">
           <Gauge kind={gauge} value={L?.ph} min={4} max={9} title="Soil pH" big={L?.ph != null ? L.ph.toFixed(1) : "–"} lo="4.0" hi="9.0"
-            stops={[[0, [255, 59, 78]], [0.25, [255, 155, 26]], [0.4, [37, 224, 90]], [0.6, [37, 224, 90]], [0.8, [255, 208, 0]], [1, [154, 108, 255]]]}
-            sub={L?.ph == null ? "no main sensor" : phOk ? "OPTIMAL" : L.ph < 5.5 ? "ACIDIC" : "ALKALINE"} subColor={phOk ? C.green : C.orange} />
+            stops={K.phStops}
+            sub={L?.ph == null ? "no main sensor" : phOk ? "OPTIMAL" : L.ph < 5.5 ? "ACIDIC" : "ALKALINE"} subColor={phOk ? KC.green : KC.orange} />
         </section>
 
         <section className="t-card t-chartcard">
@@ -381,31 +384,31 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
                   tickFormatter={t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} tick={{ fontSize: 11, fill: "#8b949c" }} />
                 <YAxis yAxisId="m" domain={[-35, 100]} hide />
                 <YAxis yAxisId="t" domain={[d => d - 2, d => d + 14]} hide />
-                <Line yAxisId="m" dataKey="moisture" stroke={C.green} strokeWidth={2} isAnimationActive={false} connectNulls
-                  dot={{ r: 5, fill: "#16191c", stroke: C.green, strokeWidth: 2.5 }}>
-                  <LabelList dataKey="moisture" position="top" offset={10} formatter={v => (v == null ? "" : `${v}%`)} fill={C.green} fontSize={12} fontWeight={700} />
+                <Line yAxisId="m" dataKey="moisture" stroke={KC.green} strokeWidth={2} isAnimationActive={false} connectNulls
+                  dot={{ r: 5, fill: "#16191c", stroke: KC.green, strokeWidth: 2.5 }}>
+                  <LabelList dataKey="moisture" position="top" offset={10} formatter={v => (v == null ? "" : `${v}%`)} fill={KC.green} fontSize={12} fontWeight={700} />
                 </Line>
-                <Line yAxisId="t" dataKey="temp" stroke={C.blue} strokeWidth={2} isAnimationActive={false} connectNulls
-                  dot={{ r: 5, fill: "#16191c", stroke: C.blue, strokeWidth: 2.5 }}>
-                  <LabelList dataKey="temp" position="bottom" offset={10} formatter={v => (v == null ? "" : v)} fill={C.blue} fontSize={12} fontWeight={700} />
+                <Line yAxisId="t" dataKey="temp" stroke={KC.blue} strokeWidth={2} isAnimationActive={false} connectNulls
+                  dot={{ r: 5, fill: "#16191c", stroke: KC.blue, strokeWidth: 2.5 }}>
+                  <LabelList dataKey="temp" position="bottom" offset={10} formatter={v => (v == null ? "" : v)} fill={KC.blue} fontSize={12} fontWeight={700} />
                 </Line>
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <div className="t-legend"><span><i style={{ background: C.green }} />Moisture %</span><span><i style={{ background: C.blue }} />Soil temp °C</span></div>
+          <div className="t-legend"><span><i style={{ background: KC.green }} />Moisture %</span><span><i style={{ background: KC.blue }} />Soil temp °C</span></div>
         </section>
 
         <section className="t-card">
           <div className="t-head"><span>Vs garden average</span></div>
-          {liveSensors.map(d => <DevBar kind={bars} key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
+          {liveSensors.map(d => <DevBar kind={bars} posColor={K.pos} negColor={K.neg} key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
           {!liveSensors.length && <p className="t-empty">No sensors live right now.</p>}
         </section>
 
         <section className="t-card">
           <div className="t-head"><span>Moisture zones · last hour</span></div>
-          <ZoneBar kind={bars} label="Wet (>70%)" pct={zones[0].pct} ms={zones[0].ms} color={C.blue} />
-          <ZoneBar kind={bars} label="Good (30–70%)" pct={zones[1].pct} ms={zones[1].ms} color={C.green} />
-          <ZoneBar kind={bars} label="Dry (<30%)" pct={zones[2].pct} ms={zones[2].ms} color={C.orange} />
+          <ZoneBar kind={bars} label="Wet (>70%)" pct={zones[0].pct} ms={zones[0].ms} color={KS.wet} />
+          <ZoneBar kind={bars} label="Good (30–70%)" pct={zones[1].pct} ms={zones[1].ms} color={KS.good} />
+          <ZoneBar kind={bars} label="Dry (<30%)" pct={zones[2].pct} ms={zones[2].ms} color={KS.dry} />
         </section>
 
         <section className="t-card t-acts">
@@ -414,10 +417,10 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
             const on = devOnline(d), st = on ? moistState(d.moisture) : "none";
             return (
               <button key={d.id} className="t-act" onClick={() => onOpenSensor(d.id)}>
-                <span className="t-chip" style={{ background: STATE[st] }}><Icon name={d.full ? "chip" : "drop"} size={16} />{d.moisture == null ? "–" : Math.round(d.moisture)}</span>
+                <span className="t-chip" style={{ background: KS[st] }}><Icon name={d.full ? "chip" : "drop"} size={16} />{d.moisture == null ? "–" : Math.round(d.moisture)}</span>
                 <b>{d.id}</b>
                 <small>{on ? moistLabel(d.moisture) : "Offline"}<br />{ago(now - d.time)}</small>
-                <i style={{ background: STATE[st] }} />
+                <i style={{ background: KS[st] }} />
               </button>
             );
           })}
