@@ -9,14 +9,13 @@ import GardenDesigner from "./GardenDesigner.jsx";
 import { useSettings, paletteFor } from "./settings.js";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
-import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather } from "./garden.js";
+import { OFFLINE_AFTER, devOnlineAt, computeAlerts, useWeather, distanceM, bearingDeg, fetchLayoutPos } from "./garden.js";
 
 const ARView = lazy(() => import("./ARView.jsx"));
 
 const PAGES = [
   { id: "dash",     label: "Dashboard", icon: "home" },
-  { id: "designer", label: "Designer",  icon: "plan" },
-  { id: "map",      label: "Map",       icon: "map" },
+  { id: "designer", label: "Garden",    icon: "plan" },
   { id: "sensors", label: "Sensors",    icon: "sensor" },
   { id: "alerts",  label: "Alerts",     icon: "bell" },
 ];
@@ -41,6 +40,10 @@ export default function App() {
   const [settings, setSetting, resetSettings] = useSettings();
   const view = settings.theme;
   const [arMode,  setArMode]  = useState(false);
+  const [arGeo,   setArGeo]   = useState(null);   // { lat, lng } from the phone's GPS
+  const [arErr,   setArErr]   = useState("");
+  const [layoutPos, setLayoutPos] = useState({});  // sensor id -> { lat, lng }, placed on the Garden map
+  const [arSensor, setArSensor] = useState(null);  // which nearby sensor's data AR is showing
   // page lives in the URL (#sensors, #map…) so it survives a refresh and can be bookmarked
   const fromHash = () => { const h = location.hash.slice(1); return ALL_PAGES.some(p => p.id === h) ? h : "dash"; };
   const [page,    setPageState] = useState(fromHash);
@@ -123,17 +126,46 @@ export default function App() {
     return latest[key].toFixed(digits);
   };
   const hl = health(latest);
-  const arData = {
-    online, dry: Boolean(dry), healthy: hl === "Healthy",
-    values: {
-      health: !latest ? "–" : hl,
-      temp: v("temp", 1), moisture: v("moisture", 1), ph: v("ph", 1), ec: v("ec"),
-      npk: `${v("n")} · ${v("p")} · ${v("k")}`,
-      salts: `${v("tds")} · ${v("salinity")}`,
-    },
-    footer: !latest ? "Waiting for sensor…" : `${online ? "Live" : "Disconnected"} · ${ago(age)}`,
-    healthColor: online ? "#5cbc7a" : "#e05555",
+  // builds the same AR data shape for any reading — the main NPK probe, or a plain moisture sensor
+  const buildArData = (r, isOnline) => {
+    const dry2 = r && r.ec === 0;
+    const vv = (key, digits = 0) => (!r || r[key] == null ? "–" : dry2 && ["ph", "n", "p", "k", "salinity", "tds"].includes(key) ? "–" : r[key].toFixed(digits));
+    const h2 = health(r);
+    return {
+      online: Boolean(isOnline), dry: Boolean(dry2), healthy: h2 === "Healthy",
+      values: { health: !r ? "–" : h2, temp: vv("temp", 1), moisture: vv("moisture", 1), ph: vv("ph", 1), ec: vv("ec"),
+        npk: `${vv("n")} · ${vv("p")} · ${vv("k")}`, salts: `${vv("tds")} · ${vv("salinity")}` },
+      footer: !r ? "Waiting for sensor…" : `${isOnline ? "Live" : "Disconnected"} · ${ago(now - r.time)}`,
+      healthColor: isOnline ? "#5cbc7a" : "#e05555",
+    };
   };
+  const arData = buildArData(latest, online);
+
+  // sensors placed on the Garden map, sorted by distance from where you're standing (needs GPS + a placed sensor)
+  const arNearby = useMemo(() => {
+    if (!arGeo) return [];
+    return sensors.map(s => {
+      const pos = layoutPos[s.id];
+      if (!pos) return null;
+      return { id: s.id, dist: distanceM(arGeo, pos), bearing: bearingDeg(arGeo, pos), online: devOnline(s), moisture: s.moisture };
+    }).filter(Boolean).sort((a, b) => a.dist - b.dist);
+  }, [arGeo, layoutPos, sensors, devOnline]);
+
+  useEffect(() => {
+    if (!arMode) { setArGeo(null); setArSensor(null); setArErr(""); return; }
+    fetchLayoutPos().then(setLayoutPos);
+    if (!navigator.geolocation) { setArErr("This device has no GPS, so AR can't tell which garden you're in."); return; }
+    const id = navigator.geolocation.watchPosition(
+      p => setArGeo({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      e => setArErr(e.code === 1 ? "Location permission was denied, so AR can't find your garden." : "Could not get your location."),
+      { enableHighAccuracy: true, maximumAge: 4000, timeout: 15000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [arMode]);
+
+  const arActiveId = arSensor ?? arNearby[0]?.id ?? null;
+  const arFocused = arActiveId ? history.filter(r => r.device === arActiveId).sort((a, b) => b.time - a.time)[0] ?? null : null;
+  const arShown = arActiveId ? buildArData(arFocused, devOnline({ id: arActiveId, time: arFocused?.time ?? 0 })) : arData;
 
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
   const go = id => setPage(id);
@@ -184,7 +216,7 @@ export default function App() {
                   <span className="hide-md"><Icon name="wind" size={20} className="wind" /><b>{Math.round(weather.wind)}</b><small>km/h</small></span>
                 </div>
               ) : (
-                <button className="tb-weather hint" onClick={() => go("map")} title="Set your garden location on the map to see the weather">
+                <button className="tb-weather hint" onClick={() => go("designer")} title="Set your garden location on the map to see the weather">
                   <span><Icon name="sun" size={22} className="sun" /><small>Set garden location<br />to see weather</small></span>
                 </button>
               )}
@@ -197,19 +229,16 @@ export default function App() {
 
           {arMode && (
             <Suspense fallback={null}>
-              <ARView data={arData} onClose={() => setArMode(false)} />
+              <ARView data={arShown} nearby={arNearby} activeId={arActiveId} onPick={setArSensor} geoError={arErr} hasGeo={!!arGeo}
+                onClose={() => setArMode(false)} />
             </Suspense>
           )}
 
-          {page === "map" ? (
-            <div className="content">
-              <GardenMap full sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
-            </div>
-          ) : page === "sensors" ? (
+          {page === "sensors" ? (
             <SensorsPage history={history} devices={devices} devOnline={devOnline} now={now}
               selected={picked} onSelect={setPicked} accent={paletteFor(settings).metric} />
           ) : page === "designer" ? (
-            <GardenDesigner devices={devices} devOnline={devOnline} />
+            <GardenDesigner devices={devices} devOnline={devOnline} sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} weatherGarden={garden} />
           ) : page === "settings" ? (
             <SettingsPage settings={settings} set={setSetting} reset={resetSettings} />
           ) : page === "alerts" ? (

@@ -1,6 +1,33 @@
 import { useEffect, useState } from "react";
 import { LS_KEY } from "./GardenMap.jsx";
 
+// --- real-world distance/bearing, for AR: "am I standing where a sensor is placed?" ---
+const R_EARTH = 6371000;
+const rad = d => (d * Math.PI) / 180;
+export function distanceM(a, b) {
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+export function bearingDeg(a, b) {
+  const dLng = rad(b.lng - a.lng), y = Math.sin(dLng) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(dLng);
+  return (THREE_deg(Math.atan2(y, x)) + 360) % 360;
+}
+const THREE_deg = r => (r * 180) / Math.PI;
+
+// sensor positions placed on the Garden map (same ones AR looks for)
+export function loadLayoutPos() {
+  try { const p = JSON.parse(localStorage.getItem(LS_KEY))?.pos; return p && typeof p === "object" ? p : {}; } catch { return {}; }
+}
+export async function fetchLayoutPos() {
+  try {
+    const p = (await (await fetch("/api/layout")).json())?.pos;
+    return p && typeof p === "object" ? p : loadLayoutPos();
+  } catch { return loadLayoutPos(); }
+}
+
+
 export const OFFLINE_AFTER = 8000;
 export const devOnlineAt = now => d => now - d.time < (d.full ? OFFLINE_AFTER : OFFLINE_AFTER * 2);
 

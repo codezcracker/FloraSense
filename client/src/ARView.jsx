@@ -18,7 +18,10 @@ function orientCamera(camera, o) {
     .multiply(screenTurn.setFromAxisAngle(zee, -rad(window.screen.orientation?.angle || 0)));
 }
 
-export default function ARView({ data, onClose }) {
+const fmtDist = m => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+const compass = b => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(b / 45) % 8];
+
+export default function ARView({ data, nearby = [], activeId, onPick, geoError, hasGeo, onClose }) {
   const rootRef = useRef(null);
   const stageRef = useRef(null);
   const videoRef = useRef(null);
@@ -234,6 +237,29 @@ export default function ARView({ data, onClose }) {
 
       {running && <div className="ar-rehint">{placed ? "Tap to move the plant" : "Point, then tap to place"}</div>}
       {error && <div className="ar-error">{error}</div>}
+
+      {running && (
+        <div className="ar-nearby" ref={noSelect}>
+          {geoError ? (
+            <p className="ar-nearby-msg">{geoError}</p>
+          ) : !hasGeo ? (
+            <p className="ar-nearby-msg">Finding your location…</p>
+          ) : nearby.length === 0 ? (
+            <p className="ar-nearby-msg">No sensors placed nearby. Open Garden → Map and place a sensor at its real spot to see it here.</p>
+          ) : (
+            <>
+              <p className="ar-nearby-title">Sensors near you</p>
+              {nearby.map(s => (
+                <button key={s.id} className={s.id === activeId ? "on" : ""} onClick={() => onPick(s.id)}>
+                  <i style={{ background: s.online ? "#5cbc7a" : "#8a949c" }} />
+                  <b>{s.id}</b>
+                  <span>{fmtDist(s.dist)} · {compass(s.bearing)}</span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
 
       <div className="ar-controls" ref={noSelect}>
         {placed && <button className="ar-btn" onClick={() => resize(1 / 1.2)}>− Smaller</button>}

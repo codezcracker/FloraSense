@@ -356,6 +356,24 @@ button.si { border: 0; background: none; font-family: inherit; flex-direction: c
 }
 .ar-controls .ar-btn { background: rgba(0,0,0,0.6); }
 
+.ar-nearby {
+  position: absolute; top: 96px; left: 50%; transform: translateX(-50%);
+  width: min(92vw, 340px); max-height: 38vh; overflow-y: auto;
+  background: rgba(0,0,0,0.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 6px;
+}
+.ar-nearby-title { margin: 0 2px 2px; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: rgba(255,255,255,.65); }
+.ar-nearby-msg { margin: 0; padding: 4px; font-size: 12.5px; color: rgba(255,255,255,.85); text-align: center; }
+.ar-nearby button {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid transparent;
+  background: rgba(255,255,255,0.08); color: #fff; font: inherit; font-size: 13px; cursor: pointer;
+}
+.ar-nearby button.on { border-color: #5cbc7a; background: rgba(92,188,122,0.22); }
+.ar-nearby button i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.ar-nearby button b { flex: 1; font-weight: 600; }
+.ar-nearby button span { font-size: 11.5px; color: rgba(255,255,255,.7); }
+
 /* ── Responsive ── */
 @media (max-width: 860px) {
   .grid { grid-template-columns: 1fr 1fr; }

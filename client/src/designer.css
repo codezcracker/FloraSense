@@ -4,8 +4,12 @@
   --dz-bg: #e8eee9; --dz-ground: #dcebd5; --dz-g1: rgba(30,60,30,0.14); --dz-g2: rgba(30,60,30,0.06); --dz-edge: #79a36b;
   --dz-bed: #a47a55; --dz-bed-edge: #7a5638; --dz-bed-text: #fff; --dz-dot: #ffffff; --dz-ruler: #6e7c73; --dz-tip: rgba(20,30,24,0.85);
   --dz-row: #f3f6f3; --dz-field: #ffffff;
-  display: grid; grid-template-columns: 280px minmax(0, 1fr) 260px; gap: 14px; height: calc(100vh - 100px); min-height: 560px;
+  display: grid; grid-template-columns: 280px minmax(0, 1fr) 260px; grid-template-rows: auto minmax(0, 1fr);
+  gap: 14px; height: calc(100vh - 100px); min-height: 560px;
 }
+.dz-subtabs { grid-column: 1 / -1; grid-row: 1; }
+.dz-side, .dz-stage, .dz-info { grid-row: 2; }
+.dz > .gpage { grid-column: 1 / -1; grid-row: 2; min-height: 0; overflow-y: auto; align-content: start; }
 body.track .dz {
   --dz-bg: #0c0f11; --dz-ground: #13221a; --dz-g1: rgba(255,255,255,0.09); --dz-g2: rgba(255,255,255,0.035); --dz-edge: color-mix(in srgb, var(--accent) 60%, transparent);
   --dz-bed: #3b2a1e; --dz-bed-edge: #6b4e36; --dz-bed-text: #f1e5d8; --dz-dot: #f5f7f8; --dz-ruler: #7d868e; --dz-tip: rgba(0,0,0,0.8);
@@ -193,3 +197,9 @@ svg.on-sat .dz-edge { stroke: #fff; }
 .dz-geo-outline { border: none !important; background: none !important; box-shadow: none !important; }
 .dz-geo-outline svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .dz-geo-outline polygon { fill: rgba(80, 220, 120, 0.2); stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; }
+
+/* ---------- Plan / Map sub-tabs ---------- */
+.dz-subtabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.dz-subtabs button { display: flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--dz-row); color: var(--muted, #8a949c); font: 600 13px/1 inherit; }
+.dz-subtabs button.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--dz-row)); }

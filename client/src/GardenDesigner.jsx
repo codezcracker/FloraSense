@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { PLANTS, PLANT_GROUPS, plantById } from "./plants.js";
 import { GeoPicker, SatUnderlay } from "./GardenGeo.jsx";
+import GardenMap from "./GardenMap.jsx";
 
 // Garden Designer: a flat plan in metres. Draw beds, fill areas with plants at a chosen spacing,
 // and pin your live sensors. Saved to the server (shared) and this browser (survives restarts).
@@ -111,8 +112,9 @@ function usePlan() {
   return { plan, commit, live, remember, undo, redo, saved, canUndo: past.current.length > 0, canRedo: future.current.length > 0 };
 }
 
-export default function GardenDesigner({ devices, devOnline }) {
+export default function GardenDesigner({ devices, devOnline, sensors = [], now = Date.now(), offlineAfter, weatherGarden }) {
   const { plan, commit, live, remember, undo, redo, saved } = usePlan();
+  const [sub, setSub] = useState("plan");  // "plan" | "map"
   const [tool, setTool] = useState("select");
   const [ptype, setPtype] = useState("tomato");
   const [spacing, setSpacing] = useState(plantById.tomato.s);
@@ -200,6 +202,18 @@ export default function GardenDesigner({ devices, devOnline }) {
   }, [deleteSel, undo, redo]);
 
   if (!g) return <div className="content"><div className="dz-loading">Loading your garden…</div></div>;
+
+  if (sub === "map") {
+    return (
+      <div className="content dz">
+        <div className="dz-subtabs">
+          <button className={sub === "plan" ? "on" : ""} onClick={() => setSub("plan")}><Icon name="plan" size={16} />Plan</button>
+          <button className={sub === "map" ? "on" : ""} onClick={() => setSub("map")}><Icon name="map" size={16} />Map</button>
+        </div>
+        <GardenMap full sensors={sensors} now={now} offlineAfter={offlineAfter} garden={weatherGarden} />
+      </div>
+    );
+  }
 
   // ---------- pointer handling ----------
   const startMove = (e, item) => {
@@ -368,6 +382,10 @@ export default function GardenDesigner({ devices, devOnline }) {
 
   return (
     <div className="content dz">
+      <div className="dz-subtabs">
+        <button className={sub === "plan" ? "on" : ""} onClick={() => setSub("plan")}><Icon name="plan" size={16} />Plan</button>
+        <button className={sub === "map" ? "on" : ""} onClick={() => setSub("map")}><Icon name="map" size={16} />Map</button>
+      </div>
       {pickGeo && <GeoPicker g={g} geo={g.geo} onClose={() => setPickGeo(false)}
         onSave={geo => { setG(x => { const { geo: _, ...rest } = x; return geo ? { ...rest, geo } : rest; }); setPickGeo(false); if (geo) { setSat(true); setTimeout(fit, 30); } }} />}
       {/* ---------- left: garden + tools + library ---------- */}
