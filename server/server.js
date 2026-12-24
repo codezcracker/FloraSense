@@ -54,12 +54,17 @@ function cleanPlan(p) {
     return {
       id: str(g.id, 20), name: str(g.name, 40, "Garden"), w, h,
       beds: (Array.isArray(g.beds) ? g.beds : []).slice(0, 150).map(b => ({
-        id: str(b.id, 20), name: str(b.name, 40, "Bed"), x: num(b.x, 0, w), y: num(b.y, 0, h), w: num(b.w, 0.1, w, 1), h: num(b.h, 0.1, h, 1),
+        id: str(b.id, 20), name: str(b.name, 40, "Bed"), x: num(b.x, 0, w), y: num(b.y, 0, h), w: num(b.w, 0.1, w, 1), h: num(b.h, 0.1, h, 1), ...(b.shape === "round" ? { shape: "round" } : {}),
       })),
       plants: (Array.isArray(g.plants) ? g.plants : []).slice(0, 4000).map(q => ({
         id: str(q.id, 20), type: str(q.type, 24), x: num(q.x, 0, w), y: num(q.y, 0, h), s: num(q.s, 0.05, 20, 0.5),
       })),
       sensors,
+      shape: str(g.shape, 12, "rect"),
+      ...(Array.isArray(g.outline) && g.outline.length >= 3
+        ? { outline: g.outline.slice(0, 300).map(q => [num(q?.[0], 0, w), num(q?.[1], 0, h)]) } : {}),
+      ...(Number.isFinite(+g.geo?.lat) && Number.isFinite(+g.geo?.lng) && Math.abs(g.geo.lat) <= 85 && Math.abs(g.geo.lng) <= 180
+        ? { geo: { lat: +g.geo.lat, lng: +g.geo.lng } } : {}),
     };
   });
   return { gardens, current: str(p?.current, 20) };

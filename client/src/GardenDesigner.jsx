@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { PLANTS, PLANT_GROUPS, plantById } from "./plants.js";
+import { GeoPicker, SatUnderlay } from "./GardenGeo.jsx";
 
 // Garden Designer: a flat plan in metres. Draw beds, fill areas with plants at a chosen spacing,
 // and pin your live sensors. Saved to the server (shared) and this browser (survives restarts).
@@ -18,6 +19,30 @@ const TOOLS = [
 const moistColor = m => (m == null ? "#8a949c" : m < 30 ? "#f08c1d" : m <= 70 ? "#3fbf6a" : "#2f8fd8");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmtM = v => `${(Math.round(v * 100) / 100).toString()} m`;
+
+// ---------- garden outline shapes (points in metres, inside w × h) ----------
+const SHAPES = [
+  { id: "rect", label: "Rectangle", pts: (w, h) => null },
+  { id: "L", label: "L-shape", pts: (w, h) => [[0, 0], [w * 0.45, 0], [w * 0.45, h * 0.55], [w, h * 0.55], [w, h], [0, h]] },
+  { id: "U", label: "U-shape", pts: (w, h) => [[0, 0], [w * 0.3, 0], [w * 0.3, h * 0.6], [w * 0.7, h * 0.6], [w * 0.7, 0], [w, 0], [w, h], [0, h]] },
+  { id: "oval", label: "Round", pts: (w, h) => Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * Math.PI * 2; return [w / 2 + (w / 2) * Math.cos(a), h / 2 + (h / 2) * Math.sin(a)]; }) },
+  { id: "tri", label: "Triangle", pts: (w, h) => [[w / 2, 0], [w, h], [0, h]] },
+  { id: "trap", label: "Trapezoid", pts: (w, h) => [[w * 0.2, 0], [w * 0.8, 0], [w, h], [0, h]] },
+  { id: "hex", label: "Hexagon", pts: (w, h) => [[w * 0.25, 0], [w * 0.75, 0], [w, h / 2], [w * 0.75, h], [w * 0.25, h], [0, h / 2]] },
+  { id: "draw", label: "Draw my own", pts: null },
+];
+const r2 = v => Math.round(v * 100) / 100;
+const outlineOf = g => g.outline ?? [[0, 0], [g.w, 0], [g.w, g.h], [0, g.h]];
+const ptsAttr = pts => pts.map(p => p.join(",")).join(" ");
+function inside(pts, x, y) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+const polyArea = pts => Math.abs(pts.reduce((a, [x, y], i) => { const [x2, y2] = pts[(i + 1) % pts.length]; return a + x * y2 - x2 * y; }, 0)) / 2;
 
 // positions for an area filled at spacing s (metres); staggered rows shift every other row
 function fillPositions(x0, y0, x1, y1, s, staggered) {
@@ -100,6 +125,11 @@ export default function GardenDesigner({ devices, devOnline }) {
   const [view, setView] = useState({ k: 60, x: 40, y: 40 }); // px per metre + pan
   const [rect, setRect] = useState(null);                   // drag preview, metres
   const [cursor, setCursor] = useState(null);
+  const [pickGeo, setPickGeo] = useState(false);
+  const [sat, setSat] = useState(true);
+  const [drawPts, setDrawPts] = useState(null);           // outline being drawn
+  const [editShape, setEditShape] = useState(false);
+  const [bedShape, setBedShape] = useState("rect");
   const boxRef = useRef(null), drag = useRef(null), fitted = useRef(false);
 
   const g = plan ? plan.gardens.find(x => x.id === plan.current) ?? plan.gardens[0] : null;
@@ -161,7 +191,7 @@ export default function GardenDesigner({ devices, devOnline }) {
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); setSel([]); return; }
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSel(); return; }
-      if (e.key === "Escape") { setTool("select"); setSel([]); setRect(null); return; }
+      if (e.key === "Escape") { setDrawPts(null); setEditShape(false); setTool("select"); setSel([]); setRect(null); return; }
       const t = TOOLS.find(t => t.key === e.key.toLowerCase());
       if (t && !mod) setTool(t.id);
     };
@@ -203,6 +233,14 @@ export default function GardenDesigner({ devices, devOnline }) {
   };
   const onDown = e => {
     const p = toPlan(e);
+    if (drawPts && e.button === 0) {
+      const q = [r2(sn(p.x, 0.1)), r2(sn(p.y, 0.1))];
+      const first = drawPts[0];
+      if (first && drawPts.length >= 3 && Math.hypot(first[0] - q[0], first[1] - q[1]) * view.k < 12) finishDraw(drawPts);
+      else if (e.detail === 2) finishDraw(drawPts);
+      else setDrawPts([...drawPts, q]);
+      return;
+    }
     if (e.button === 1 || (tool === "select" && e.button === 0)) {
       if (tool === "select" && !e.shiftKey) setSel([]);
       drag.current = { mode: "pan", sx: e.clientX, sy: e.clientY, v: view };
@@ -221,6 +259,12 @@ export default function GardenDesigner({ devices, devOnline }) {
     const d = drag.current;
     if (!d) return;
     if (d.mode === "pan") setView({ ...d.v, x: d.v.x + e.clientX - d.sx, y: d.v.y + e.clientY - d.sy });
+    else if (d.mode === "vertex") {
+      const o = outlineOf(g);
+      const q = [r2(clamp(sn(p.x, 0.1), 0, g.w)), r2(clamp(sn(p.y, 0.1), 0, g.h))];
+      setG(x => ({ ...x, shape: "draw", outline: o.map((v, j) => (j === d.i ? q : v)) }), false);
+      d.moved = true;
+    }
     else if (d.mode === "rect") {
       const x = clamp(p.x, 0, g.w), y = clamp(p.y, 0, g.h), st = tool === "bed" ? 0.1 : 0.01;
       setRect({ x0: sn(Math.min(d.p0.x, x), st), y0: sn(Math.min(d.p0.y, y), st), x1: sn(Math.max(d.p0.x, x), st), y1: sn(Math.max(d.p0.y, y), st) });
@@ -242,21 +286,22 @@ export default function GardenDesigner({ devices, devOnline }) {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    if ((d.mode === "move" || d.mode === "resize") && d.moved) remember(d.snap);
+    if ((d.mode === "move" || d.mode === "resize" || d.mode === "vertex") && d.moved) remember(d.snap);
     if (d.mode !== "rect") return;
     const r = rect;
     setRect(null);
     const small = !r || (r.x1 - r.x0 < 0.05 && r.y1 - r.y0 < 0.05);
     if (tool === "bed") {
       if (small || r.x1 - r.x0 < 0.2 || r.y1 - r.y0 < 0.2) return;
-      const bed = { id: uid(), name: `Bed ${g.beds.length + 1}`, x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 };
+      const bed = { id: uid(), name: `Bed ${g.beds.length + 1}`, x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0, ...(bedShape === "round" ? { shape: "round" } : {}) };
       setG(x => ({ ...x, beds: [...x.beds, bed] }));
       setSel([{ k: "bed", id: bed.id }]);
     } else if (tool === "plant") {
       const s = spacing / 100;
       const pts = small ? [[clamp(sn(d.p0.x, 0.05), 0, g.w), clamp(sn(d.p0.y, 0.05), 0, g.h)]] : fillPositions(r.x0, r.y0, r.x1, r.y1, s, stagger);
       // skip spots that would sit on top of an existing plant
-      const free = pts.filter(([x, y]) => small || !g.plants.some(p => Math.hypot(p.x - x, p.y - y) < ((p.s + s) / 2) * 0.85));
+      const ol = outlineOf(g);
+      const free = pts.filter(([x, y]) => inside(ol, x, y)).filter(([x, y]) => small || !g.plants.some(p => Math.hypot(p.x - x, p.y - y) < ((p.s + s) / 2) * 0.85));
       const added = free.map(([x, y]) => ({ id: uid(), type: ptype, x, y, s }));
       if (!added.length) return;
       setG(x => ({ ...x, plants: [...x.plants, ...added].slice(0, 4000) }));
@@ -272,7 +317,7 @@ export default function GardenDesigner({ devices, devOnline }) {
   for (const p of g.plants) counts[p.type] = (counts[p.type] ?? 0) + 1;
   const list = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   const preview = tool === "plant" && rect && !(rect.x1 - rect.x0 < 0.05 && rect.y1 - rect.y0 < 0.05)
-    ? fillPositions(rect.x0, rect.y0, rect.x1, rect.y1, spacing / 100, stagger) : [];
+    ? fillPositions(rect.x0, rect.y0, rect.x1, rect.y1, spacing / 100, stagger).filter(([x, y]) => inside(outlineOf(g), x, y)) : [];
   const shown = PLANTS.filter(p => (group === "All" || p.group === group) && p.name.toLowerCase().includes(q.toLowerCase()));
   const selPlants = g.plants.filter(p => isSel("plant", p.id));
   const selBed = sel.length === 1 && sel[0].k === "bed" ? g.beds.find(b => b.id === sel[0].id) : null;
@@ -281,6 +326,38 @@ export default function GardenDesigner({ devices, devOnline }) {
   const k = view.k, px = n => n / k;          // px → metres, for sizes that stay constant on screen
   const majorStep = k < 14 ? 5 : k < 30 ? 2 : 1;
 
+  const setSize = (w, h) => setG(x => ({ ...x, w, h, ...(x.outline ? { outline: x.outline.map(([a, b]) => [r2((a * w) / x.w), r2((b * h) / x.h)]) } : {}) }));
+  const pickShape = id => {
+    setEditShape(false);
+    if (id === "draw") { setDrawPts([]); setSel([]); return; }
+    setDrawPts(null);
+    const pts = SHAPES.find(s => s.id === id).pts(g.w, g.h);
+    setG(x => { const { outline: _, ...rest } = x; return pts ? { ...rest, shape: id, outline: pts.map(p => p.map(r2)) } : { ...rest, shape: "rect" }; });
+  };
+  const finishDraw = pts => {
+    setDrawPts(null);
+    if (!pts || pts.length < 3) return;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+    const w = Math.max(1, r2(Math.max(...xs) - x0)), h = Math.max(1, r2(Math.max(...ys) - y0));
+    const dx = -x0, dy = -y0;
+    setG(x => ({ ...x, w, h, shape: "draw", outline: pts.map(([a, b]) => [r2(a + dx), r2(b + dy)]),
+      beds: x.beds.map(b => ({ ...b, x: b.x + dx, y: b.y + dy })), plants: x.plants.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })),
+      sensors: Object.fromEntries(Object.entries(x.sensors).map(([id, s]) => [id, { x: s.x + dx, y: s.y + dy }])) }));
+    setTimeout(fit, 30);
+  };
+  const onVertexDown = (e, i) => {
+    e.stopPropagation();
+    if (e.detail === 2 && outlineOf(g).length > 3) { setG(x => ({ ...x, shape: "draw", outline: outlineOf(x).filter((_, j) => j !== i) })); return; }
+    drag.current = { mode: "vertex", i, snap: plan, moved: false };
+    boxRef.current.setPointerCapture(e.pointerId);
+  };
+  const onMidDown = (e, i) => {
+    e.stopPropagation();
+    const o = outlineOf(g), a = o[i], b = o[(i + 1) % o.length];
+    setG(x => ({ ...x, shape: "draw", outline: [...o.slice(0, i + 1), [r2((a[0] + b[0]) / 2), r2((a[1] + b[1]) / 2)], ...o.slice(i + 1)] }));
+    drag.current = { mode: "vertex", i: i + 1, snap: plan, moved: true };
+    boxRef.current.setPointerCapture(e.pointerId);
+  };
   const pickPlant = id => { setPtype(id); setSpacing(plantById[id].s); setTool("plant"); };
   const addGarden = () => { const n = newGarden(`Garden ${plan.gardens.length + 1}`); commit(p => ({ ...p, gardens: [...p.gardens, n], current: n.id })); setSel([]); };
   const removeGarden = () => {
@@ -291,6 +368,8 @@ export default function GardenDesigner({ devices, devOnline }) {
 
   return (
     <div className="content dz">
+      {pickGeo && <GeoPicker g={g} geo={g.geo} onClose={() => setPickGeo(false)}
+        onSave={geo => { setG(x => { const { geo: _, ...rest } = x; return geo ? { ...rest, geo } : rest; }); setPickGeo(false); if (geo) { setSat(true); setTimeout(fit, 30); } }} />}
       {/* ---------- left: garden + tools + library ---------- */}
       <aside className="dz-side dz-card">
         <div className="dz-sec">
@@ -304,9 +383,40 @@ export default function GardenDesigner({ devices, devOnline }) {
           </div>
           <input className="dz-input" value={g.name} onChange={e => setG(x => ({ ...x, name: e.target.value.slice(0, 40) }), false)} aria-label="Garden name" />
           <div className="dz-size">
-            <label>Width<input type="number" min="1" max="200" step="0.5" value={g.w} onChange={e => setG(x => ({ ...x, w: clamp(+e.target.value || 1, 1, 200) }))} /><em>m</em></label>
+            <label>Width<input type="number" min="1" max="200" step="0.5" value={g.w} onChange={e => setSize(clamp(+e.target.value || 1, 1, 200), g.h)} /><em>m</em></label>
             <span>×</span>
-            <label>Length<input type="number" min="1" max="200" step="0.5" value={g.h} onChange={e => setG(x => ({ ...x, h: clamp(+e.target.value || 1, 1, 200) }))} /><em>m</em></label>
+            <label>Length<input type="number" min="1" max="200" step="0.5" value={g.h} onChange={e => setSize(g.w, clamp(+e.target.value || 1, 1, 200))} /><em>m</em></label>
+          </div>
+          <div className="dz-label" style={{ marginTop: 10 }}>Shape</div>
+          <div className="dz-shapes">
+            {SHAPES.map(s => {
+              const pts = s.pts ? s.pts(30, 22) ?? [[0, 0], [30, 0], [30, 22], [0, 22]] : null;
+              const on = s.id === "draw" ? !!drawPts || (g.shape === "draw" && !drawPts) : (g.shape ?? "rect") === s.id && !drawPts;
+              return (
+                <button key={s.id} className={on ? "on" : ""} onClick={() => pickShape(s.id)} title={s.label}>
+                  <svg viewBox="-3 -3 36 28">{pts ? <polygon points={ptsAttr(pts)} /> : <polyline points="2,20 8,4 20,8 28,2" />}</svg>
+                  <span>{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {drawPts ? (
+            <p className="dz-hint dz-drawhint">
+              Click on the plan to add corners ({drawPts.length} so far). Click the first corner or double-click to finish.
+              <span><button className="dz-tog on" disabled={drawPts.length < 3} onClick={() => finishDraw(drawPts)}>Finish</button>
+              <button className="dz-tog" onClick={() => setDrawPts(null)}>Cancel</button></span>
+            </p>
+          ) : (
+            <div className="dz-loc">
+              <button className={`dz-tog${editShape ? " on" : ""}`} onClick={() => setEditShape(v => !v)}>{editShape ? "Done editing" : "Edit corners"}</button>
+              <span className="dz-area">{r2(polyArea(outlineOf(g)))} m²</span>
+            </div>
+          )}
+          {editShape && <p className="dz-hint">Drag a corner to move it. Drag a small dot on an edge to add a corner. Double-click a corner to remove it.</p>}
+          <div className="dz-loc">
+            <span>📍 {g.geo ? `${g.geo.lat.toFixed(5)}, ${g.geo.lng.toFixed(5)}` : "No location yet"}</span>
+            <button className="dz-tog on" onClick={() => setPickGeo(true)}>{g.geo ? "Move on map" : "Set on map"}</button>
+            {g.geo && <button className={`dz-tog${sat ? " on" : ""}`} onClick={() => setSat(v => !v)} title="Show the satellite photo under the plan">Satellite</button>}
           </div>
         </div>
 
@@ -320,6 +430,12 @@ export default function GardenDesigner({ devices, devOnline }) {
             ))}
           </div>
           <p className="dz-hint">{TOOLS.find(t => t.id === tool).hint}</p>
+          {tool === "bed" && (
+            <div className="dz-seg">
+              <button className={bedShape === "rect" ? "on" : ""} onClick={() => setBedShape("rect")}>▭ Rectangle bed</button>
+              <button className={bedShape === "round" ? "on" : ""} onClick={() => setBedShape("round")}>◯ Round bed</button>
+            </div>
+          )}
         </div>
 
         {(tool === "plant" || tool === "select") && (
@@ -387,22 +503,28 @@ export default function GardenDesigner({ devices, devOnline }) {
         </div>
 
         <div ref={boxRef} className={`dz-canvas t-${tool}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setCursor(null)}>
-          <svg width="100%" height="100%">
+          {g.geo && sat && <SatUnderlay geo={g.geo} g={g} view={view} box={boxRef} />}
+          <svg width="100%" height="100%" className={g.geo && sat ? "on-sat" : ""}>
             <g transform={`translate(${view.x} ${view.y}) scale(${k})`}>
               {/* garden ground + grid */}
-              <rect className="dz-ground" x="0" y="0" width={g.w} height={g.h} />
+              <defs><clipPath id={`clip-${g.id}`}><polygon points={ptsAttr(outlineOf(g))} /></clipPath></defs>
+              <polygon className="dz-ground" points={ptsAttr(outlineOf(g))} />
+              <g clipPath={`url(#clip-${g.id})`}>
               {Array.from({ length: Math.floor(g.w * 2) + 1 }, (_, i) => i / 2).map(x => (
                 <line key={`x${x}`} className={x % majorStep === 0 ? "dz-g1" : "dz-g2"} x1={x} y1="0" x2={x} y2={g.h} vectorEffect="non-scaling-stroke" />
               ))}
               {Array.from({ length: Math.floor(g.h * 2) + 1 }, (_, i) => i / 2).map(y => (
                 <line key={`y${y}`} className={y % majorStep === 0 ? "dz-g1" : "dz-g2"} x1="0" y1={y} x2={g.w} y2={y} vectorEffect="non-scaling-stroke" />
               ))}
-              <rect className="dz-edge" x="0" y="0" width={g.w} height={g.h} vectorEffect="non-scaling-stroke" />
+              </g>
+              <polygon className="dz-edge" points={ptsAttr(outlineOf(g))} vectorEffect="non-scaling-stroke" />
 
               {/* beds */}
               {g.beds.map(b => (
                 <g key={b.id} className={`dz-bed${isSel("bed", b.id) ? " sel" : ""}`} onPointerDown={e => onItemDown(e, { k: "bed", id: b.id })}>
-                  <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={px(6)} vectorEffect="non-scaling-stroke" />
+                  {b.shape === "round"
+                    ? <ellipse cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={b.w / 2} ry={b.h / 2} vectorEffect="non-scaling-stroke" />
+                    : <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={px(6)} vectorEffect="non-scaling-stroke" />}
                   <text x={b.x + px(2)} y={b.y - px(6)} fontSize={px(12)} strokeWidth={px(3)}>{b.name} · {fmtM(b.w)} × {fmtM(b.h)}</text>
                   {isSel("bed", b.id) && sel.length === 1 && tool === "select" && (
                     <rect className="dz-handle" x={b.x + b.w - px(6)} y={b.y + b.h - px(6)} width={px(12)} height={px(12)} vectorEffect="non-scaling-stroke" onPointerDown={e => onResizeDown(e, b)} />
@@ -424,6 +546,23 @@ export default function GardenDesigner({ devices, devOnline }) {
                 );
               })}
 
+              {/* outline being drawn */}
+              {drawPts && drawPts.length > 0 && (
+                <g className="dz-draw">
+                  <polyline points={ptsAttr(cursor ? [...drawPts, [sn(cursor.x, 0.1), sn(cursor.y, 0.1)]] : drawPts)} vectorEffect="non-scaling-stroke" />
+                  {drawPts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={px(i === 0 ? 7 : 4)} className={i === 0 ? "first" : ""} vectorEffect="non-scaling-stroke" />)}
+                </g>
+              )}
+              {/* shape editing handles */}
+              {editShape && !drawPts && (
+                <g className="dz-verts">
+                  {outlineOf(g).map(([x, y], i, o) => {
+                    const [x2, y2] = o[(i + 1) % o.length];
+                    return <circle key={`m${i}`} className="mid" cx={(x + x2) / 2} cy={(y + y2) / 2} r={px(4)} vectorEffect="non-scaling-stroke" onPointerDown={e => onMidDown(e, i)} />;
+                  })}
+                  {outlineOf(g).map(([x, y], i) => <circle key={i} cx={x} cy={y} r={px(6)} vectorEffect="non-scaling-stroke" onPointerDown={e => onVertexDown(e, i)} />)}
+                </g>
+              )}
               {/* fill preview */}
               {rect && <rect className={`dz-rect ${tool}`} x={rect.x0} y={rect.y0} width={rect.x1 - rect.x0} height={rect.y1 - rect.y0} vectorEffect="non-scaling-stroke" />}
               {preview.slice(0, 1500).map(([x, y], i) => <circle key={i} className="dz-ghost" cx={x} cy={y} r={spacing / 200} vectorEffect="non-scaling-stroke" style={{ stroke: plantById[ptype].color }} />)}

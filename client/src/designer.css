@@ -149,3 +149,47 @@ body.track.white .dz {
   .dz { grid-template-columns: 1fr; }
   .dz-stage { order: -1; height: 62vh; }
 }
+
+/* ---------- location: satellite underlay + map picker ---------- */
+.dz-loc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
+.dz-loc span { flex: 1 1 100%; color: var(--muted, #8a949c); font-variant-numeric: tabular-nums; }
+.dz-sat { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: #222; }
+.dz-sat .leaflet-control-attribution { font-size: 9px; opacity: .7; }
+.dz-canvas svg { z-index: 1; }
+svg.on-sat .dz-ground { fill: rgba(255, 255, 255, 0.06); }
+svg.on-sat .dz-g1 { stroke: rgba(255, 255, 255, 0.35); }
+svg.on-sat .dz-g2 { stroke: rgba(255, 255, 255, 0.12); }
+svg.on-sat .dz-edge { stroke: #fff; }
+.dz-geo { position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; padding: 20px; }
+.dz-geo-box { width: min(1100px, 100%); height: min(760px, 100%); display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
+  background: var(--dz-panel, var(--card, #15191c)); color: var(--text); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
+.dz-geo-top, .dz-geo-bot { display: flex; align-items: center; gap: 10px; padding: 12px 14px; flex-wrap: wrap; }
+.dz-geo-top form { flex: 0 1 320px; }
+.dz-geo-top form .dz-input { width: 100%; margin: 0; }
+.dz-geo-top .dz-hint { margin: 0; flex: 1; }
+.dz-geo-map { position: relative; flex: 1; min-height: 0; }
+.dz-geo-map > div:first-child { position: absolute; inset: 0; }
+.dz-geo-outline { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 500; pointer-events: none;
+  border: 2px dashed #fff; border-radius: 4px; background: rgba(80, 220, 120, 0.18); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.dz-geo-outline span { position: absolute; left: 0; top: -22px; color: #fff; font: 700 12px/1 system-ui; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+.dz-geo-pin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); z-index: 500; pointer-events: none; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; }
+
+/* ---------- garden shapes ---------- */
+.dz-shapes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.dz-shapes button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--dz-row); color: var(--muted, #8a949c); font: 600 10px/1.1 inherit; }
+.dz-shapes button.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--dz-row)); }
+.dz-shapes svg { width: 34px; height: 26px; }
+.dz-shapes polygon, .dz-shapes polyline { fill: color-mix(in srgb, var(--accent) 25%, transparent); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.dz-shapes polyline { fill: none; stroke-dasharray: 3 2; }
+.dz-shapes span { text-align: center; }
+.dz-drawhint span { display: flex; gap: 6px; margin-top: 6px; }
+.dz-area { flex: 0 0 auto !important; margin-left: auto; font-weight: 700; color: var(--text) !important; }
+.dz-draw polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.dz-draw circle { fill: #fff; stroke: var(--accent); stroke-width: 2; }
+.dz-draw circle.first { fill: var(--accent); }
+.dz-verts circle { fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: move; }
+.dz-verts circle.mid { fill: var(--accent); stroke: #fff; stroke-width: 1.5; opacity: .75; cursor: copy; }
+.dz-geo-outline { border: none !important; background: none !important; box-shadow: none !important; }
+.dz-geo-outline svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dz-geo-outline polygon { fill: rgba(80, 220, 120, 0.2); stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; }
