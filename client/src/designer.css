@@ -145,12 +145,16 @@ body.track.white .dz {
 .dz-del:hover { background: rgba(229,72,77,0.08); }
 
 @media (max-width: 1200px) {
-  .dz { grid-template-columns: 260px minmax(0, 1fr); height: auto; }
-  .dz-stage { height: 70vh; }
+  .dz { height: auto; }
   .dz-info { grid-column: 1 / -1; }
 }
+@media (min-width: 761px) and (max-width: 1200px) {
+  .dz { grid-template-columns: 260px minmax(0, 1fr); }
+  .dz-stage { height: 70vh; }
+}
 @media (max-width: 760px) {
-  .dz { grid-template-columns: 1fr; }
+  .dz { grid-template-columns: 1fr !important; }
+  .dz-side, .dz-stage, .dz-info { grid-column: 1 !important; }
   .dz-stage { order: -1; height: 62vh; }
 }
 

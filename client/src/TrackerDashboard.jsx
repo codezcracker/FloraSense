@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, LabelList, CartesianGrid } from "recharts";
 import GardenMap from "./GardenMap.jsx";
+import GardenPlanPreview from "./GardenPlanPreview.jsx";
 import ParticleOrb from "./ParticleOrb.jsx";
 import { paletteFor } from "./settings.js";
 import Icon from "./icons.jsx";
@@ -425,8 +426,8 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
             );
           })}
           <div className="t-actbtns">
-            <button onClick={() => onPage("map")}><Icon name="plus" size={15} />Add sensor</button>
-            <button onClick={() => onPage("map")}><Icon name="map" size={15} />Open map</button>
+            <button onClick={() => onPage("designer")}><Icon name="plus" size={15} />Add sensor</button>
+            <button onClick={() => onPage("designer")}><Icon name="map" size={15} />Open map</button>
           </div>
         </section>
 
@@ -454,9 +455,11 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
         </section>
 
         <section className="t-card t-mapcard">
-          <div className="t-head"><span>Garden map</span><button onClick={() => onPage("map")}>Edit <Icon name="chev" size={13} /></button></div>
+          <div className="t-head"><span>Garden map</span><button onClick={() => onPage("designer")}>Edit <Icon name="chev" size={13} /></button></div>
           <div className="t-mapbox"><GardenMap compact sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} /></div>
         </section>
+
+        <GardenPlanPreview track onOpen={() => onPage("designer")} />
       </div>
     </div>
   );

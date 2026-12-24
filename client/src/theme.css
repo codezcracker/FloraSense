@@ -227,6 +227,17 @@ body { background: #e9efeb; color: var(--text); }
 .l-sens-txt .spk { width: 100%; }
 .l-sens.add { border: 1.5px dashed rgba(90,158,47,0.35); background: transparent; }
 
+/* custom garden plan preview card */
+.l-plancard { display: flex; flex-direction: column; }
+.l-plan-svg { width: 100%; height: 260px; border-radius: 18px; cursor: pointer; }
+.l-plan-ground { fill: #e6f2e2; stroke: #8fbf8a; stroke-width: 0.5%; }
+.l-plan-bed { fill: #c8a07a; stroke: #9c7550; stroke-width: 0.4%; }
+.l-plan-plant { fill: #5a9e2f; }
+.l-plan-empty {
+  display: flex; align-items: center; justify-content: center; height: 140px; border-radius: 18px; cursor: pointer;
+  border: 1.5px dashed rgba(90,158,47,0.35); background: transparent; color: var(--muted); font: inherit; font-size: 14px;
+}
+
 /* map pin hover card */
 .leaflet-tooltip.gtip { background: #fff; color: var(--text); border: 0; border-radius: 14px; padding: 10px 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.18); font-family: inherit; }
 .gtip-in { font-size: 12px; line-height: 1.6; }

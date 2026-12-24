@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer, YAxis } from "recharts";
 import GardenMap from "./GardenMap.jsx";
+import GardenPlanPreview from "./GardenPlanPreview.jsx";
 import PlantHero from "./PlantHero.jsx";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
@@ -146,7 +147,7 @@ export default function Dashboard({ history, devices, devOnline, latest, sensors
         <div className="l-card l-mapcard">
           <div className="l-head">
             <div><h3>Garden Map</h3><p>Hover a pin for its readings</p></div>
-            <button className="l-round" onClick={() => onPage("map")} title="Edit map"><Icon name="arrow" size={18} style={{ transform: "rotate(-45deg)" }} /></button>
+            <button className="l-round" onClick={() => onPage("designer")} title="Edit map"><Icon name="arrow" size={18} style={{ transform: "rotate(-45deg)" }} /></button>
           </div>
           <div className="l-map">
             <GardenMap compact sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} garden={garden} />
@@ -182,12 +183,15 @@ export default function Dashboard({ history, devices, devOnline, latest, sensors
               </button>
             );
           })}
-          <button className="l-sens add" onClick={() => onPage("map")}>
+          <button className="l-sens add" onClick={() => onPage("designer")}>
             <span className="l-sens-ic"><Icon name="plus" size={24} /></span>
             <span className="l-sens-txt"><b>Add sensor</b><small>Power it on, then place it on the map</small></span>
           </button>
         </div>
       </div>
+
+      {/* custom garden design */}
+      <GardenPlanPreview onOpen={() => onPage("designer")} />
     </div>
   );
 }

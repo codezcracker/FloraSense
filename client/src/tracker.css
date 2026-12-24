@@ -171,6 +171,12 @@ body.track .vis-item.active { background: #22272c; }
 .t-mapbox { flex: 1; min-height: 260px; border-radius: 14px; overflow: hidden; }
 .t-mapbox .gmap-wrap { height: 100%; border: 0; border-radius: 0; }
 .t-mapbox .gmap { height: 100%; min-height: 260px; aspect-ratio: auto; }
+
+.t-plancard { grid-column: span 2; cursor: pointer; }
+.t-plan-svg { width: 100%; height: 220px; border-radius: 14px; }
+.t-plan-svg .l-plan-ground { fill: #13221a; stroke: color-mix(in srgb, var(--accent) 60%, transparent); stroke-width: 0.5%; }
+.t-plan-svg .l-plan-bed { fill: #3b2a1e; stroke: #6b4e36; stroke-width: 0.4%; }
+.t-plan-svg .l-plan-plant { fill: var(--accent); }
 body.track .gmap { background: #111416; }
 body.track .gmap .leaflet-control-layers { background: #16191c; color: #fff; }
 body.track .gmap .leaflet-control-layers label { color: #fff; }
@@ -199,7 +205,7 @@ body.track .l-al-ic { background: #16191c; border-color: #2a2f35; }
 }
 @media (max-width: 760px) {
   .t-grid { grid-template-columns: 1fr; }
-  .t-rings, .t-chartcard, .t-mapcard { grid-column: auto; }
+  .t-rings, .t-chartcard, .t-mapcard, .t-plancard { grid-column: auto; }
   .t-orbcard { grid-row: auto; }
   .t-rings { padding: 18px 6px; }
   .t-ring > span { font-size: 12px; letter-spacing: 1.2px; }
