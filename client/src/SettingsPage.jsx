@@ -49,7 +49,7 @@ function ThemeMock({ id, accent }) {
   );
 }
 
-export default function SettingsPage({ settings: s, set, reset, auth }) {
+export default function SettingsPage({ settings: s, set, reset, auth, devices, devOnline, now }) {
   const accent = accentColor(s) ?? "#3ee07f";
   const K = paletteFor(s);
   const light = s.theme === "classic";
@@ -66,7 +66,7 @@ export default function SettingsPage({ settings: s, set, reset, auth }) {
         <button className="st-reset" onClick={reset}><Icon name="arrow" size={14} style={{ transform: "rotate(180deg)" }} />Reset to default</button>
       </div>
 
-      {auth?.user && <AccountSection auth={auth} />}
+      {auth?.user && <AccountSection auth={auth} devices={devices} devOnline={devOnline} now={now} />}
 
       <Section title="Theme" hint="Picking a theme also sets its matching effect, bars and gauge. You can change those below.">
         {THEMES.map(t => (

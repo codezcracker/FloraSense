@@ -5,7 +5,9 @@ import { useLabels } from "./labels.js";
 // account, so only its owner can see its data, and nobody else can claim it
 // out from under them. The "Add a device" flow walks through pick -> connecting
 // -> connected, similar to a fitness-tracker pairing flow.
-export default function AccountSection({ auth }) {
+export default function AccountSection({ auth, devices = [], devOnline }) {
+  const devById = id => devices.find(d => d.id === id);
+  const isOnline = id => { const d = devById(id); return d && devOnline ? devOnline(d) : false; };
   const { label, rename } = useLabels();
   const [mine, setMine] = useState([]);
   const [unclaimed, setUnclaimed] = useState([]);
@@ -61,7 +63,11 @@ export default function AccountSection({ auth }) {
                 }}
               />
             ) : (
-              <span>{label(id)}{label(id) !== id && <small className="acct-rowid"> · {id}</small>}</span>
+              <span>
+                <i className={`acct-dot${isOnline(id) ? " on" : ""}`} />
+                {label(id)}{label(id) !== id && <small className="acct-rowid"> · {id}</small>}
+                <small className="acct-rowid">{isOnline(id) ? " · Online" : " · Offline"}</small>
+              </span>
             )}
             <span className="acct-row-actions">
               <button onClick={() => setEditing(id)}>Edit</button>
@@ -76,6 +82,8 @@ export default function AccountSection({ auth }) {
       {adding && (
         <AddDeviceFlow
           unclaimed={unclaimed}
+          devices={devices}
+          devOnline={devOnline}
           onNamed={(id, name) => {
             if (name) rename(id, name);
             notify(`✓ ${name || id} connected to your account.`);
@@ -90,7 +98,7 @@ export default function AccountSection({ auth }) {
   );
 }
 
-function AddDeviceFlow({ unclaimed, onNamed, onClose }) {
+function AddDeviceFlow({ unclaimed, devices = [], devOnline, onNamed, onClose }) {
   const [step, setStep] = useState("pick"); // pick -> connecting -> connected -> error
   const [deviceId, setDeviceId] = useState("");
   const [name, setName] = useState("");
@@ -163,6 +171,16 @@ function AddDeviceFlow({ unclaimed, onNamed, onClose }) {
             <div className="acct-check">✓</div>
             <h3>Device connected!</h3>
             <p className="acct-sub">{deviceId} is now registered to your account.</p>
+            {(() => {
+              const d = devices.find(x => x.id === deviceId);
+              const online = d && devOnline ? devOnline(d) : false;
+              return (
+                <p className="acct-sub">
+                  <i className={`acct-dot${online ? " on" : ""}`} />
+                  {online ? "Sending data now." : "Not sending data yet — make sure it's powered on."}
+                </p>
+              );
+            })()}
             <label className="acct-name-label">
               Give it a name (optional)
               <input autoFocus placeholder={deviceId} value={name} onChange={e => setName(e.target.value)} />

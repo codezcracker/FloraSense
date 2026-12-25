@@ -65,6 +65,12 @@
   font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .acct-rowid { color: var(--muted); font-weight: 400; }
+.acct-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px;
+  background: #8a949c; vertical-align: middle;
+}
+.acct-dot.on { background: #7cc24a; box-shadow: 0 0 0 2px rgba(124,194,74,0.25); }
+.acct-sub .acct-dot { margin-right: 6px; }
 
 .acct-modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center;

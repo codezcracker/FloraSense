@@ -240,7 +240,7 @@ export default function App({ auth }) {
           ) : page === "designer" ? (
             <GardenDesigner devices={devices} devOnline={devOnline} sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} weatherGarden={garden} />
           ) : page === "settings" ? (
-            <SettingsPage settings={settings} set={setSetting} reset={resetSettings} auth={auth} />
+            <SettingsPage settings={settings} set={setSetting} reset={resetSettings} auth={auth} devices={devices} devOnline={devOnline} now={now} />
           ) : page === "alerts" ? (
             <div className="content">
               <div className="d-card glass alerts-page">
