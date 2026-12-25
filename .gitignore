@@ -25,3 +25,4 @@ server/data/
 # Firmware secrets (WiFi password, API key)
 firmware/config.h
 firmware/soilsensor/config.h
+firmware/soilsensor2/config.h

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer, YAxis } from "recharts";
 import GardenMap from "./GardenMap.jsx";
 import GardenPlanPreview from "./GardenPlanPreview.jsx";
+import { useLabels } from "./labels.js";
 import PlantHero from "./PlantHero.jsx";
 import Icon from "./icons.jsx";
 import { ago } from "./metrics.js";
@@ -38,6 +39,7 @@ function Tip({ active, payload }) {
 
 export default function Dashboard({ history, devices, devOnline, latest, sensors, garden, alerts, now, onOpenSensor, onPage }) {
   const [range, setRange] = useState(3600);
+  const { label } = useLabels();
 
   const online = devices.filter(devOnline);
   const main = devices.find(d => d.full);
@@ -174,7 +176,7 @@ export default function Dashboard({ history, devices, devOnline, latest, sensors
               <button key={d.id} className="l-sens" onClick={() => onOpenSensor(d.id)}>
                 <span className="l-sens-ic" style={{ "--c": STATE_COLOR[st] }}><Icon name={d.full ? "chip" : "drop"} size={24} /></span>
                 <span className="l-sens-txt">
-                  <b>{d.id}</b>
+                  <b>{label(d.id)}</b>
                   <small><i style={{ background: on ? STATE_COLOR[st] : "#d9534f" }} />
                     {on ? `${d.moisture == null ? "–" : Math.round(d.moisture) + "%"} · ${moistLabel(d.moisture)}` : `Offline · ${ago(now - d.time)}`}</small>
                   <Spark values={devSpark[d.id] ?? []} color={STATE_COLOR[st]} w={120} h={22} />

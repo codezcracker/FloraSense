@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, LabelList, CartesianGrid } from "recharts";
 import GardenMap from "./GardenMap.jsx";
 import GardenPlanPreview from "./GardenPlanPreview.jsx";
+import { useLabels } from "./labels.js";
 import ParticleOrb from "./ParticleOrb.jsx";
 import { paletteFor } from "./settings.js";
 import Icon from "./icons.jsx";
@@ -272,6 +273,7 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
   const K = paletteFor(settings), KC = K.c, KS = K.state;
   const pulse = theme === "pulse";
   const R_ = Ring;
+  const { label } = useLabels();
   const online = devices.filter(devOnline);
   const main = devices.find(d => d.full);
   const L = main && devOnline(main) ? latest : null;
@@ -401,7 +403,7 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
 
         <section className="t-card">
           <div className="t-head"><span>Vs garden average</span></div>
-          {liveSensors.map(d => <DevBar kind={bars} posColor={K.pos} negColor={K.neg} key={d.id} label={d.id} diff={d.moisture - (garden ?? d.moisture)} />)}
+          {liveSensors.map(d => <DevBar kind={bars} posColor={K.pos} negColor={K.neg} key={d.id} label={label(d.id)} diff={d.moisture - (garden ?? d.moisture)} />)}
           {!liveSensors.length && <p className="t-empty">No sensors live right now.</p>}
         </section>
 
@@ -419,7 +421,7 @@ export default function TrackerDashboard({ settings, history, devices, devOnline
             return (
               <button key={d.id} className="t-act" onClick={() => onOpenSensor(d.id)}>
                 <span className="t-chip" style={{ background: KS[st] }}><Icon name={d.full ? "chip" : "drop"} size={16} />{d.moisture == null ? "–" : Math.round(d.moisture)}</span>
-                <b>{d.id}</b>
+                <b>{label(d.id)}</b>
                 <small>{on ? moistLabel(d.moisture) : "Offline"}<br />{ago(now - d.time)}</small>
                 <i style={{ background: KS[st] }} />
               </button>

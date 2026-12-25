@@ -4,6 +4,7 @@ import {
 } from "recharts";
 import { METRICS, WINDOWS, GAP_MS, ago, fmt } from "./metrics.js";
 import { inside, LS_KEY } from "./GardenMap.jsx";
+import { useLabels } from "./labels.js";
 
 const moistureColor = m => (m == null ? "var(--muted)" : m < 30 ? "#e05555" : m < 70 ? "#5cbc7a" : "#38a0f0");
 
@@ -21,6 +22,8 @@ export default function SensorsPage({ history, devices, devOnline, now, selected
   // a chosen accent colour paints every metric the same; Default keeps one colour per metric
   const [metric, setMetric] = useState("moisture");
   const [win, setWin] = useState(300);
+  const [editing, setEditing] = useState(null);
+  const { label, rename } = useLabels();
 
   const dev = devices.find(d => d.id === selected) ?? devices[0];
   const rows = useMemo(() => (dev ? history.filter(r => r.device === dev.id) : []), [history, dev?.id]);
@@ -60,7 +63,7 @@ export default function SensorsPage({ history, devices, devOnline, now, selected
               <button key={d.id} className={`sp-item${d.id === dev.id ? " active" : ""}${o ? " on" : ""}`} onClick={() => onSelect(d.id)}>
                 <i />
                 <span>
-                  <b>{d.id}</b>
+                  <b>{label(d.id)}</b>
                   <small>{d.full ? "Full soil sensor" : "Moisture sensor"} · {o ? "live" : ago(now - d.time)}</small>
                 </span>
                 <strong style={{ color: !o ? "var(--muted)" : accent ?? moistureColor(d.moisture) }}>
@@ -75,8 +78,25 @@ export default function SensorsPage({ history, devices, devOnline, now, selected
         <div className="sp-detail">
           <div className={`sp-head glass${on ? " on" : ""}`}>
             <div>
-              <div className="sp-name">{dev.id}</div>
+              {editing === dev.id ? (
+                <input
+                  className="sp-rename"
+                  autoFocus
+                  defaultValue={label(dev.id) === dev.id ? "" : label(dev.id)}
+                  placeholder={dev.id}
+                  onBlur={e => { rename(dev.id, e.target.value); setEditing(null); }}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") e.target.blur();
+                    if (e.key === "Escape") setEditing(null);
+                  }}
+                />
+              ) : (
+                <div className="sp-name" onClick={() => setEditing(dev.id)} title="Click to rename">
+                  {label(dev.id)} <span className="sp-edit">✎</span>
+                </div>
+              )}
               <div className="sp-meta">
+                <span className="sp-id">ID: {dev.id}</span>
                 <span className="sp-type">{dev.full ? "Full soil sensor · RS485" : "Moisture sensor"}</span>
                 <span>{rows.length} readings</span>
                 {rows[0] && <span>since {fmt(rows[0].time)}</span>}

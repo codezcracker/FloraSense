@@ -181,6 +181,21 @@ app.put("/api/layout", (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Custom sensor names: system device id (e.g. FS-3A9F2C) -> user-chosen label ----
+const LABELS_FILE = path.join(DATA_DIR, "labels.json");
+app.get("/api/labels", (req, res) => {
+  try { res.json(JSON.parse(fs.readFileSync(LABELS_FILE, "utf8"))); }
+  catch { res.json({}); }
+});
+app.put("/api/labels", (req, res) => {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const clean = {};
+  for (const [id, name] of Object.entries(body).slice(0, 200))
+    if (typeof name === "string" && name.trim()) clean[String(id).slice(0, 32)] = name.trim().slice(0, 40);
+  fs.writeFile(LABELS_FILE, JSON.stringify(clean), () => {});
+  res.json({ ok: true });
+});
+
 // ---- Serve built React app ----
 const DIST = path.join(__dirname, "..", "client", "dist");
 if (fs.existsSync(DIST)) {
