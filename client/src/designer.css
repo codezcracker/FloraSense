@@ -119,8 +119,15 @@ body.track.white .dz {
 .dz-rect { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .dz-rect.erase { fill: rgba(229,72,77,0.1); stroke: #e5484d; }
 .dz-ghost { fill: none; stroke-width: 1.2; stroke-dasharray: 2 2; opacity: .9; pointer-events: none; }
-.dz-suggest { fill: rgba(80, 200, 120, .18); stroke: #4caf50; stroke-width: 1.5; stroke-dasharray: 3 2; cursor: pointer; }
-.dz-suggest:hover { fill: rgba(80, 200, 120, .35); stroke-width: 2; }
+.dz-suggest {
+  fill: rgba(80, 200, 120, .18); stroke: #4caf50; stroke-width: 1.5; stroke-dasharray: 3 2; cursor: pointer;
+  transform-box: fill-box; transform-origin: center; animation: dz-suggest-pulse 1.8s ease-in-out infinite;
+}
+.dz-suggest:hover { fill: rgba(80, 200, 120, .45); stroke-width: 2; animation-play-state: paused; }
+@keyframes dz-suggest-pulse {
+  0%, 100% { opacity: .55; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1); }
+}
 .dz-s-halo { fill-opacity: .22; }
 .dz-s-core { fill: var(--dz-dot); stroke-width: 3; }
 .dz-s-val { fill: #11161a; font-weight: 800; pointer-events: none; }

@@ -79,7 +79,7 @@ function crowded(plants) {
 
 // open spots for a plant at spacing s (metres): inside the garden outline, clear of every
 // existing plant by that spacing, and clear of each other by the same spacing
-function openSpots(g, s, limit = 80) {
+function openSpots(g, s, limit = 2000) {
   const ol = outlineOf(g);
   const out = [];
   for (const [x, y] of fillPositions(0, 0, g.w, g.h, s, true)) {
@@ -620,10 +620,15 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
               {/* fill preview */}
               {rect && <rect className={`dz-rect ${tool}`} x={rect.x0} y={rect.y0} width={rect.x1 - rect.x0} height={rect.y1 - rect.y0} vectorEffect="non-scaling-stroke" />}
               {preview.slice(0, 1500).map(([x, y], i) => <circle key={i} className="dz-ghost" cx={x} cy={y} r={spacing / 200} vectorEffect="non-scaling-stroke" style={{ stroke: plantById[ptype].color }} />)}
-              {tool === "plant" && suggestions.map(([x, y], i) => (
-                <circle key={`sg${i}`} className="dz-suggest" cx={x} cy={y} r={spacing / 200} vectorEffect="non-scaling-stroke"
-                  onPointerDown={e => { e.stopPropagation(); placeSuggestion([x, y]); }} />
-              ))}
+              {tool === "plant" && suggestions.length > 0 && (
+                <g clipPath={`url(#clip-${g.id})`}>
+                  {suggestions.map(([x, y], i) => (
+                    <circle key={`sg${i}`} className="dz-suggest" cx={x} cy={y} r={spacing / 200} vectorEffect="non-scaling-stroke"
+                      style={{ animationDelay: `${(i % 20) * 0.08}s` }}
+                      onPointerDown={e => { e.stopPropagation(); placeSuggestion([x, y]); }} />
+                  ))}
+                </g>
+              )}
 
               {/* sensors */}
               {Object.entries(g.sensors).map(([id, s]) => {
