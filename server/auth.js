@@ -12,7 +12,7 @@ export function createAuth(dataDir) {
   const loadJson = (file, fallback) => {
     try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
   };
-  let users = loadJson(USERS_FILE, []);          // [{ id, email, salt, hash, createdAt }]
+  let users = loadJson(USERS_FILE, []);          // [{ id, email, salt, hash, googleId, createdAt }]
   let devices = loadJson(DEVICES_FILE, {});      // { [deviceId]: { owner, claimedAt } }
   const saveUsers = () => fs.writeFile(USERS_FILE, JSON.stringify(users), () => {});
   const saveDevices = () => fs.writeFile(DEVICES_FILE, JSON.stringify(devices), () => {});
@@ -66,6 +66,16 @@ export function createAuth(dataDir) {
 
   const userPublic = u => ({ id: u.id, email: u.email });
 
+  const parseState = req => parseCookies(req).google_oauth_state;
+  const setStateCookie = (res, state) => {
+    res.setHeader("Set-Cookie",
+      `google_oauth_state=${state}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax${isProd ? "; Secure" : ""}`);
+  };
+  const clearStateCookie = res => {
+    res.setHeader("Set-Cookie", `google_oauth_state=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${isProd ? "; Secure" : ""}`);
+  };
+  const redirectUriFor = req => `${req.protocol}://${req.get("host")}/api/auth/google/callback`;
+
   // attaches req.userId / req.user if a valid session cookie is present; never blocks the request
   function attachUser(req, res, next) {
     const token = parseCookies(req).fs_session;
@@ -99,10 +109,74 @@ export function createAuth(dataDir) {
     const email = String(req.body?.email || "").trim().toLowerCase();
     const password = String(req.body?.password || "");
     const user = users.find(u => u.email === email);
-    if (!user || !verifyPassword(password, user.salt, user.hash))
+    if (!user || !user.hash || !verifyPassword(password, user.salt, user.hash))
       return res.status(401).json({ error: "wrong email or password" });
     setSessionCookie(res, issueToken(user.id));
     res.json({ user: userPublic(user) });
+  }
+
+  // ---- Google sign-in (Authorization Code flow, no external deps) ----
+  function googleAuthStart(req, res) {
+    if (!process.env.GOOGLE_CLIENT_ID)
+      return res.status(500).send("Google sign-in is not configured on this server.");
+    const state = crypto.randomBytes(16).toString("hex");
+    setStateCookie(res, state);
+    const params = new URLSearchParams({
+      client_id: process.env.GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUriFor(req),
+      response_type: "code",
+      scope: "openid email profile",
+      state,
+      prompt: "select_account",
+    });
+    res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+  }
+
+  async function googleAuthCallback(req, res) {
+    try {
+      const { code, state } = req.query;
+      const expected = parseState(req);
+      clearStateCookie(res);
+      if (!code || !state || !expected || state !== expected)
+        return res.status(400).send("Google sign-in failed (invalid state). Please try again.");
+
+      const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code: String(code),
+          client_id: process.env.GOOGLE_CLIENT_ID,
+          client_secret: process.env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUriFor(req),
+          grant_type: "authorization_code",
+        }),
+      });
+      const tokenBody = await tokenRes.json();
+      if (!tokenRes.ok || !tokenBody.access_token)
+        return res.status(502).send("Google sign-in failed (token exchange). Please try again.");
+
+      const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+        headers: { Authorization: `Bearer ${tokenBody.access_token}` },
+      });
+      const info = await infoRes.json();
+      const googleId = info.sub;
+      const email = String(info.email || "").trim().toLowerCase();
+      if (!googleId || !email)
+        return res.status(502).send("Google sign-in failed (no profile). Please try again.");
+
+      let user = users.find(u => u.googleId === googleId) || users.find(u => u.email === email);
+      if (!user) {
+        user = { id: crypto.randomUUID(), email, googleId, createdAt: Date.now() };
+        users.push(user);
+      } else if (!user.googleId) {
+        user.googleId = googleId;
+      }
+      saveUsers();
+      setSessionCookie(res, issueToken(user.id));
+      res.redirect("/");
+    } catch {
+      res.status(500).send("Google sign-in failed. Please try again.");
+    }
   }
 
   function logout(req, res) {
@@ -156,6 +230,7 @@ export function createAuth(dataDir) {
   return {
     attachUser, requireAuth,
     register, login, logout, me,
+    googleAuthStart, googleAuthCallback,
     claimDevice, releaseDevice, listMyDevices,
     myDeviceIds, isOwnedByOther, isClaimed,
   };

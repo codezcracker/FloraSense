@@ -54,6 +54,8 @@ app.post("/api/auth/register", express.json({ limit: "8kb" }), auth.register);
 app.post("/api/auth/login", express.json({ limit: "8kb" }), auth.login);
 app.post("/api/auth/logout", auth.logout);
 app.get("/api/auth/me", auth.me);
+app.get("/api/auth/google", auth.googleAuthStart);
+app.get("/api/auth/google/callback", auth.googleAuthCallback);
 
 // ---- Device claiming: a device must be registered to an account to be fully usable ----
 app.post("/api/devices/claim", express.json({ limit: "1kb" }), auth.requireAuth, auth.claimDevice);

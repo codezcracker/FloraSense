@@ -23,9 +23,10 @@
 }
 .auth-submit:disabled { opacity: 0.6; cursor: default; }
 .auth-google {
-  background: transparent; border: 1px solid rgba(255,255,255,0.14); color: rgba(255,255,255,0.5);
-  border-radius: 10px; padding: 11px; font: inherit; cursor: not-allowed;
+  background: transparent; border: 1px solid rgba(255,255,255,0.22); color: rgba(255,255,255,0.85);
+  border-radius: 10px; padding: 11px; font: inherit; cursor: pointer;
 }
+.auth-google:hover { background: rgba(255,255,255,0.06); }
 .auth-switch { background: none; border: none; color: #8fcf6a; font: inherit; font-size: 13px; cursor: pointer; margin-top: 4px; }
 
 .acct-box { margin: 10px 0; }

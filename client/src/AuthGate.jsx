@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useAuth } from "./auth.js";
 
-// Gates the whole app behind sign-in. Only email/password today; Google/phone sign-in
-// need a real OAuth client id / SMS provider, so they're not wired up yet.
+// Gates the whole app behind sign-in. Email/password and Google sign-in; phone/OTP
+// needs an SMS provider, so it's not wired up yet.
 export default function AuthGate({ children }) {
   const auth = useAuth();
   const [mode, setMode] = useState("login");
@@ -48,7 +48,7 @@ export default function AuthGate({ children }) {
           {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
         </button>
 
-        <button type="button" className="auth-google" disabled title="Coming soon">
+        <button type="button" className="auth-google" onClick={() => { window.location.href = "/api/auth/google"; }}>
           Continue with Google
         </button>
 
