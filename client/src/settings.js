@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Every appearance option in one place. Saved in this browser.
 export const THEMES = [
@@ -86,8 +86,24 @@ function load() {
 
 export function useSettings() {
   const [s, setS] = useState(load);
+  const synced = useRef(false); // becomes true once we know the server's copy, so we never push stale local defaults over it
+
+  // pull this account's saved settings from the server once, so a theme change made on one
+  // device shows up on another; local state stays the instant-load/offline fallback.
+  useEffect(() => {
+    fetch("/api/settings", { credentials: "include" }).then(r => r.json()).then(remote => {
+      if (remote && typeof remote === "object" && Object.keys(remote).length) setS(p => ({ ...p, ...remote }));
+      synced.current = true;
+    }).catch(() => { synced.current = true; });
+  }, []);
+
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {}
+    if (synced.current) {
+      fetch("/api/settings", {
+        method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s),
+      }).catch(() => {});
+    }
     const b = document.body;
     b.classList.toggle("track", s.theme !== "classic");
     b.classList.toggle("still", s.motion === "off");

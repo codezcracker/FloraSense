@@ -226,6 +226,20 @@ app.put("/api/labels", (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Appearance settings: synced per account, so a theme change follows you across devices ----
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+const loadAllSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8")); } catch { return {}; } };
+app.get("/api/settings", auth.requireAuth, (req, res) => {
+  res.json(loadAllSettings()[req.userId] ?? {});
+});
+app.put("/api/settings", auth.requireAuth, (req, res) => {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const all = loadAllSettings();
+  all[req.userId] = body;
+  fs.writeFile(SETTINGS_FILE, JSON.stringify(all), () => {});
+  res.json({ ok: true });
+});
+
 // ---- Serve built React app ----
 const DIST = path.join(__dirname, "..", "client", "dist");
 if (fs.existsSync(DIST)) {
