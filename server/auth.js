@@ -223,6 +223,9 @@ export function createAuth(dataDir) {
     const d = devices[deviceId];
     return Boolean(d) && d.owner !== userId;
   }
+  function isOwnedBy(deviceId, userId) {
+    return devices[deviceId]?.owner === userId;
+  }
   function isClaimed(deviceId) {
     return Boolean(devices[deviceId]);
   }
@@ -232,6 +235,6 @@ export function createAuth(dataDir) {
     register, login, logout, me,
     googleAuthStart, googleAuthCallback,
     claimDevice, releaseDevice, listMyDevices,
-    myDeviceIds, isOwnedByOther, isClaimed,
+    myDeviceIds, isOwnedByOther, isOwnedBy, isClaimed,
   };
 }

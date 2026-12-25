@@ -47,8 +47,9 @@ app.set("trust proxy", 1); // Render terminates TLS and proxies over HTTP; trust
 app.use(cors({ origin: true, credentials: true }));
 app.use(auth.attachUser);
 
-// a device the signed-in user can see: either already theirs, or not claimed by anyone yet (so it can be discovered and claimed)
-const visibleTo = (userId, deviceId) => !auth.isOwnedByOther(deviceId, userId);
+// A device only shows up in the app once its owner has registered it — being
+// unclaimed makes it discoverable (see /api/devices/unclaimed) but not visible.
+const visibleTo = (userId, deviceId) => auth.isOwnedBy(deviceId, userId);
 
 // ---- Accounts ----
 app.post("/api/auth/register", express.json({ limit: "8kb" }), auth.register);
