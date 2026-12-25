@@ -84,7 +84,7 @@ function openSpots(g, s, limit = 80) {
   const out = [];
   for (const [x, y] of fillPositions(0, 0, g.w, g.h, s, true)) {
     if (!inside(ol, x, y)) continue;
-    if (g.plants.some(p => Math.hypot(p.x - x, p.y - y) < ((p.s + s) / 2) * 0.85)) continue;
+    if (g.plants.some(p => Math.hypot(p.x - x, p.y - y) < (p.s + s) / 2)) continue;
     out.push([x, y]);
     if (out.length >= limit) break;
   }
@@ -138,6 +138,8 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
   const [q, setQ] = useState("");
   const [sensorPick, setSensorPick] = useState(null);
   const [suggestions, setSuggestions] = useState([]);       // [[x,y], ...] metres: open spots for the current plant/spacing
+  const [blocked, setBlocked] = useState(false);            // true briefly after a placement is rejected for being too close
+  const blockedTimer = useRef(null);
   const [sel, setSel] = useState([]);                       // [{k: "plant"|"bed"|"sensor", id}]
   const [view, setView] = useState({ k: 60, x: 40, y: 40 }); // px per metre + pan
   const [rect, setRect] = useState(null);                   // drag preview, metres
@@ -330,9 +332,14 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
       const pts = small ? [[clamp(sn(d.p0.x, 0.05), 0, g.w), clamp(sn(d.p0.y, 0.05), 0, g.h)]] : fillPositions(r.x0, r.y0, r.x1, r.y1, s, stagger);
       // skip spots that would sit on top of an existing plant
       const ol = outlineOf(g);
-      const free = pts.filter(([x, y]) => inside(ol, x, y)).filter(([x, y]) => small || !g.plants.some(p => Math.hypot(p.x - x, p.y - y) < ((p.s + s) / 2) * 0.85));
+      const free = pts.filter(([x, y]) => inside(ol, x, y)).filter(([x, y]) => !g.plants.some(p => Math.hypot(p.x - x, p.y - y) < (p.s + s) / 2));
       const added = free.map(([x, y]) => ({ id: uid(), type: ptype, x, y, s }));
-      if (!added.length) return;
+      if (!added.length) {
+        setBlocked(true);
+        clearTimeout(blockedTimer.current);
+        blockedTimer.current = setTimeout(() => setBlocked(false), 1600);
+        return;
+      }
       setG(x => ({ ...x, plants: [...x.plants, ...added].slice(0, 4000) }));
       setSel(added.map(p => ({ k: "plant", id: p.id })));
     } else if (tool === "erase" && !small) {
@@ -546,6 +553,7 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
           <span className="dz-sep" />
           <button className={`dz-tog${snap ? " on" : ""}`} onClick={() => setSnap(v => !v)} title="Snap to a 5 cm grid">Snap</button>
           <span className="dz-saved">{saved}</span>
+          {blocked && <span className="dz-blocked">Too close to another plant — needs more gap.</span>}
         </div>
 
         <div ref={boxRef} className={`dz-canvas t-${tool}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setCursor(null)}>
