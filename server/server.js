@@ -3,6 +3,7 @@ import cors from "cors";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { createAuth } from "./auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -31,15 +32,38 @@ const sseClients = new Set();
 
 function broadcast(reading) {
   const data = `data: ${JSON.stringify(reading)}\n\n`;
-  for (const res of sseClients) {
-    try { res.write(data); } catch { sseClients.delete(res); }
+  for (const client of sseClients) {
+    if (!visibleTo(client.userId, reading.device)) continue;
+    try { client.res.write(data); } catch { sseClients.delete(client); }
   }
 }
 
 const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 
+const auth = createAuth(DATA_DIR);
+
 const app = express();
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
+app.use(auth.attachUser);
+
+// a device the signed-in user can see: either already theirs, or not claimed by anyone yet (so it can be discovered and claimed)
+const visibleTo = (userId, deviceId) => !auth.isOwnedByOther(deviceId, userId);
+
+// ---- Accounts ----
+app.post("/api/auth/register", express.json({ limit: "8kb" }), auth.register);
+app.post("/api/auth/login", express.json({ limit: "8kb" }), auth.login);
+app.post("/api/auth/logout", auth.logout);
+app.get("/api/auth/me", auth.me);
+
+// ---- Device claiming: a device must be registered to an account to be fully usable ----
+app.post("/api/devices/claim", express.json({ limit: "1kb" }), auth.requireAuth, auth.claimDevice);
+app.post("/api/devices/release", express.json({ limit: "1kb" }), auth.requireAuth, auth.releaseDevice);
+app.get("/api/devices/mine", auth.requireAuth, auth.listMyDevices);
+app.get("/api/devices/unclaimed", auth.requireAuth, (req, res) => {
+  const seen = new Set(readings.map(r => r.device));
+  res.json({ devices: [...seen].filter(id => !auth.isClaimed(id)) });
+});
+
 // ---- Garden designer plans (beds, plants, sensor spots), metres on a flat plan ----
 // Registered before the global JSON parser so a big plan can use a larger body limit.
 const PLAN_FILE = path.join(DATA_DIR, "plan.json");
@@ -121,7 +145,7 @@ app.post("/api/readings", (req, res) => {
 });
 
 // ---- Server-Sent Events: real-time push ----
-app.get("/api/stream", (req, res) => {
+app.get("/api/stream", auth.requireAuth, (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
@@ -130,25 +154,27 @@ app.get("/api/stream", (req, res) => {
   res.write("retry: 1000\n\n");
   res.flushHeaders();
 
-  // send the latest reading immediately on connect
-  const last = readings[readings.length - 1];
+  // send the latest visible reading immediately on connect
+  const last = [...readings].reverse().find(r => visibleTo(req.userId, r.device));
   if (last) res.write(`data: ${JSON.stringify(last)}\n\n`);
 
   // keepalive ping every 20s so Render doesn't close the idle connection
   const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 20000);
 
-  sseClients.add(res);
-  req.on("close", () => { sseClients.delete(res); clearInterval(ping); });
+  const client = { res, userId: req.userId };
+  sseClients.add(client);
+  req.on("close", () => { sseClients.delete(client); clearInterval(ping); });
 });
 
 // ---- REST fallbacks ----
-app.get("/api/latest", (req, res) => {
-  res.json({ reading: readings[readings.length - 1] || null, serverTime: Date.now() });
+app.get("/api/latest", auth.requireAuth, (req, res) => {
+  const last = [...readings].reverse().find(r => visibleTo(req.userId, r.device));
+  res.json({ reading: last || null, serverTime: Date.now() });
 });
 
-app.get("/api/readings", (req, res) => {
+app.get("/api/readings", auth.requireAuth, (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit) || 200, 1), MAX_KEEP);
-  res.json({ readings: readings.slice(-limit), serverTime: Date.now() });
+  res.json({ readings: readings.filter(r => visibleTo(req.userId, r.device)).slice(-limit), serverTime: Date.now() });
 });
 
 app.get("/api/health", (req, res) => res.json({ ok: true, count: readings.length }));
@@ -207,4 +233,6 @@ app.listen(PORT, "0.0.0.0", () => {
   console.log(`FloraSense server listening on http://0.0.0.0:${PORT}`);
   if (API_KEY === "change-me-soil-key")
     console.log("WARNING: using default API key – set API_KEY env var.");
+  if (!process.env.SESSION_SECRET)
+    console.log("WARNING: using default session secret – set SESSION_SECRET env var.");
 });

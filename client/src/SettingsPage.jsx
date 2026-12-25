@@ -2,6 +2,7 @@ import Icon from "./icons.jsx";
 import ParticleOrb from "./ParticleOrb.jsx";
 import { Ring, Gauge, Bar } from "./TrackerDashboard.jsx";
 import { THEMES, MODES, GLASS, GLASS_BGS, ACCENTS, RINGS, ORBS, BARS, GAUGES, MOTION, paletteFor, accentColor } from "./settings.js";
+import AccountSection from "./AccountSection.jsx";
 
 
 // one choosable option: a preview on top, its name underneath
@@ -48,7 +49,7 @@ function ThemeMock({ id, accent }) {
   );
 }
 
-export default function SettingsPage({ settings: s, set, reset }) {
+export default function SettingsPage({ settings: s, set, reset, auth }) {
   const accent = accentColor(s) ?? "#3ee07f";
   const K = paletteFor(s);
   const light = s.theme === "classic";
@@ -64,6 +65,8 @@ export default function SettingsPage({ settings: s, set, reset }) {
         </div>
         <button className="st-reset" onClick={reset}><Icon name="arrow" size={14} style={{ transform: "rotate(180deg)" }} />Reset to default</button>
       </div>
+
+      {auth?.user && <AccountSection auth={auth} />}
 
       <Section title="Theme" hint="Picking a theme also sets its matching effect, bars and gauge. You can change those below.">
         {THEMES.map(t => (

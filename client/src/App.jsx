@@ -31,7 +31,7 @@ function health(r) {
 }
 function greeting(h) { return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; }
 
-export default function App() {
+export default function App({ auth }) {
   const [history, setHistory] = useState([]);
   const [latest,  setLatest]  = useState(null);
   const [now,     setNow]     = useState(Date.now());
@@ -240,7 +240,7 @@ export default function App() {
           ) : page === "designer" ? (
             <GardenDesigner devices={devices} devOnline={devOnline} sensors={sensors} now={now} offlineAfter={OFFLINE_AFTER * 2} weatherGarden={garden} />
           ) : page === "settings" ? (
-            <SettingsPage settings={settings} set={setSetting} reset={resetSettings} />
+            <SettingsPage settings={settings} set={setSetting} reset={resetSettings} auth={auth} />
           ) : page === "alerts" ? (
             <div className="content">
               <div className="d-card glass alerts-page">
