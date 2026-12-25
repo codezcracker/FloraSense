@@ -43,6 +43,7 @@ const FIELDS = ["temp", "ec", "ph", "n", "p", "k", "salinity", "tds"];
 const auth = createAuth(DATA_DIR);
 
 const app = express();
+app.set("trust proxy", 1); // Render terminates TLS and proxies over HTTP; trust X-Forwarded-Proto
 app.use(cors({ origin: true, credentials: true }));
 app.use(auth.attachUser);
 
