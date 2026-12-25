@@ -52,3 +52,66 @@
   margin-top: 6px; background: transparent; border: 1px solid rgba(224,85,85,0.4); color: #e05555;
   border-radius: 10px; padding: 10px 16px; font: inherit; cursor: pointer;
 }
+
+.acct-box-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.acct-box-head h4 { margin: 0; }
+.acct-add-btn {
+  background: #5a9e2f; color: #fff; border: none; border-radius: 8px; padding: 6px 12px;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.acct-rowid { color: var(--muted); font-weight: 400; }
+
+.acct-modal-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center;
+  justify-content: center; z-index: 1000; padding: 20px;
+}
+.acct-modal {
+  position: relative; width: 100%; max-width: 380px; background: #11201a; border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 16px; padding: 28px 24px 24px; color: #fff;
+}
+.acct-modal h3 { margin: 0 0 6px; }
+.acct-sub { color: rgba(255,255,255,0.6); font-size: 13px; margin: 0 0 14px; }
+.acct-modal-close {
+  position: absolute; top: 10px; right: 12px; background: none; border: none; color: rgba(255,255,255,0.5);
+  font-size: 22px; line-height: 1; cursor: pointer;
+}
+.acct-pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.acct-pick-row {
+  display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.06); border: none;
+  border-radius: 10px; padding: 10px 12px; font: inherit; color: #fff; cursor: pointer; text-align: left;
+}
+.acct-pick-row:hover { background: rgba(255,255,255,0.1); }
+.acct-pick-row span:nth-child(2) { flex: 1; }
+.acct-pick-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #7cc24a; flex-shrink: 0;
+  box-shadow: 0 0 0 0 rgba(124,194,74,0.6); animation: acct-pulse 1.6s infinite;
+}
+.acct-pick-cta { color: #8fcf6a; font-size: 12px; font-weight: 600; }
+@keyframes acct-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(124,194,74,0.5); }
+  70% { box-shadow: 0 0 0 7px rgba(124,194,74,0); }
+  100% { box-shadow: 0 0 0 0 rgba(124,194,74,0); }
+}
+
+.acct-status { text-align: center; padding: 10px 0 0; }
+.acct-status h3 { margin-top: 4px; }
+.acct-spinner {
+  width: 36px; height: 36px; margin: 6px auto 4px; border-radius: 50%;
+  border: 3px solid rgba(255,255,255,0.15); border-top-color: #7cc24a; animation: acct-spin 0.8s linear infinite;
+}
+@keyframes acct-spin { to { transform: rotate(360deg); } }
+.acct-check {
+  width: 48px; height: 48px; margin: 0 auto 4px; border-radius: 50%; background: #5a9e2f; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700;
+}
+.acct-name-label {
+  display: block; text-align: left; font-size: 13px; color: rgba(255,255,255,0.6); margin: 16px 0 14px;
+}
+.acct-name-label input {
+  display: block; width: 100%; margin-top: 6px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 10px; padding: 10px 12px; font: inherit; color: #fff; outline: none; box-sizing: border-box;
+}
+.acct-done-btn {
+  width: 100%; background: #5a9e2f; color: #fff; border: none; border-radius: 10px; padding: 11px;
+  font: inherit; font-weight: 600; cursor: pointer;
+}

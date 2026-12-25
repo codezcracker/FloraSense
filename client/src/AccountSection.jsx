@@ -1,30 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLabels } from "./labels.js";
 
-// Account info + device registration: claiming a device ties it to this account,
-// so only its owner can see its data, and nobody else can claim it out from under them.
+// Account info + guided device registration: claiming a device ties it to this
+// account, so only its owner can see its data, and nobody else can claim it
+// out from under them. The "Add a device" flow walks through pick -> connecting
+// -> connected, similar to a fitness-tracker pairing flow.
 export default function AccountSection({ auth }) {
+  const { label, rename } = useLabels();
   const [mine, setMine] = useState([]);
   const [unclaimed, setUnclaimed] = useState([]);
-  const [deviceId, setDeviceId] = useState("");
-  const [msg, setMsg] = useState("");
+  const [adding, setAdding] = useState(false);
 
   const refresh = () => {
     fetch("/api/devices/mine", { credentials: "include" }).then(r => r.json()).then(d => setMine(d.devices ?? []));
     fetch("/api/devices/unclaimed", { credentials: "include" }).then(r => r.json()).then(d => setUnclaimed(d.devices ?? []));
   };
   useEffect(refresh, []);
-
-  const claim = async id => {
-    setMsg("");
-    const r = await fetch("/api/devices/claim", {
-      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId: id }),
-    });
-    const d = await r.json();
-    if (!r.ok) { setMsg(d.error || "could not register that device"); return; }
-    setDeviceId("");
-    refresh();
-  };
 
   const release = async id => {
     await fetch("/api/devices/release", {
@@ -39,38 +30,113 @@ export default function AccountSection({ auth }) {
       <div className="st-sec-head"><h3>Account</h3><small>{auth.user?.email}</small></div>
 
       <div className="acct-box">
-        <h4>Your registered devices</h4>
+        <div className="acct-box-head">
+          <h4>Your devices</h4>
+          <button className="acct-add-btn" onClick={() => setAdding(true)}>+ Add a device</button>
+        </div>
         {mine.length === 0 && <p className="acct-empty">No devices registered yet — only registered devices send data to your account.</p>}
         {mine.map(id => (
           <div key={id} className="acct-row">
-            <span>{id}</span>
+            <span>{label(id)}{label(id) !== id && <small className="acct-rowid"> · {id}</small>}</span>
             <button onClick={() => release(id)}>Remove</button>
           </div>
         ))}
       </div>
 
-      {unclaimed.length > 0 && (
-        <div className="acct-box">
-          <h4>Sensors seen, not yet registered</h4>
-          {unclaimed.map(id => (
-            <div key={id} className="acct-row">
-              <span>{id}</span>
-              <button onClick={() => claim(id)}>Register to me</button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="acct-box">
-        <h4>Register a device by id</h4>
-        <div className="acct-claim">
-          <input placeholder="e.g. FS-3A9F2C" value={deviceId} onChange={e => setDeviceId(e.target.value)} />
-          <button onClick={() => deviceId.trim() && claim(deviceId.trim())}>Register</button>
-        </div>
-        {msg && <p className="acct-err">{msg}</p>}
-      </div>
-
       <button className="acct-signout" onClick={auth.logout}>Sign out</button>
+
+      {adding && (
+        <AddDeviceFlow
+          unclaimed={unclaimed}
+          onNamed={(id, name) => { if (name) rename(id, name); refresh(); }}
+          onClose={() => { setAdding(false); refresh(); }}
+        />
+      )}
     </section>
+  );
+}
+
+function AddDeviceFlow({ unclaimed, onNamed, onClose }) {
+  const [step, setStep] = useState("pick"); // pick -> connecting -> connected -> error
+  const [deviceId, setDeviceId] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const timer = useRef(null);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const connect = async id => {
+    const clean = id.trim();
+    if (!clean) return;
+    setDeviceId(clean);
+    setError("");
+    setStep("connecting");
+    // brief pause so "connecting" actually reads as a step, not a flicker
+    timer.current = setTimeout(async () => {
+      const r = await fetch("/api/devices/claim", {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId: clean }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setError(d.error || "could not register that device"); setStep("pick"); return; }
+      setStep("connected");
+    }, 700);
+  };
+
+  return (
+    <div className="acct-modal-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="acct-modal">
+        <button className="acct-modal-close" onClick={onClose} aria-label="Close">×</button>
+
+        {step === "pick" && (
+          <>
+            <h3>Add a device</h3>
+            <p className="acct-sub">Pick a sensor that's broadcasting nearby, or enter its ID directly.</p>
+
+            {unclaimed.length > 0 ? (
+              <div className="acct-pick-list">
+                {unclaimed.map(id => (
+                  <button key={id} className="acct-pick-row" onClick={() => connect(id)}>
+                    <span className="acct-pick-dot" />
+                    <span>{id}</span>
+                    <span className="acct-pick-cta">Connect</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="acct-empty">No unregistered sensors detected yet. Power on your device, or enter its ID below.</p>
+            )}
+
+            <div className="acct-claim">
+              <input placeholder="e.g. FS-3A9F2C" value={deviceId} onChange={e => setDeviceId(e.target.value)}
+                onKeyDown={e => e.key === "Enter" && connect(deviceId)} />
+              <button onClick={() => connect(deviceId)}>Connect</button>
+            </div>
+            {error && <p className="acct-err">{error}</p>}
+          </>
+        )}
+
+        {step === "connecting" && (
+          <div className="acct-status">
+            <div className="acct-spinner" />
+            <h3>Connecting to {deviceId}…</h3>
+            <p className="acct-sub">Registering this sensor to your account.</p>
+          </div>
+        )}
+
+        {step === "connected" && (
+          <div className="acct-status">
+            <div className="acct-check">✓</div>
+            <h3>Device connected!</h3>
+            <p className="acct-sub">{deviceId} is now registered to your account.</p>
+            <label className="acct-name-label">
+              Give it a name (optional)
+              <input autoFocus placeholder={deviceId} value={name} onChange={e => setName(e.target.value)} />
+            </label>
+            <button className="acct-done-btn" onClick={() => { onNamed(deviceId, name); onClose(); }}>Done</button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
