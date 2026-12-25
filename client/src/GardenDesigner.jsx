@@ -77,6 +77,20 @@ function crowded(plants) {
   return bad;
 }
 
+// open spots for a plant at spacing s (metres): inside the garden outline, clear of every
+// existing plant by that spacing, and clear of each other by the same spacing
+function openSpots(g, s, limit = 80) {
+  const ol = outlineOf(g);
+  const out = [];
+  for (const [x, y] of fillPositions(0, 0, g.w, g.h, s, true)) {
+    if (!inside(ol, x, y)) continue;
+    if (g.plants.some(p => Math.hypot(p.x - x, p.y - y) < ((p.s + s) / 2) * 0.85)) continue;
+    out.push([x, y]);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 function usePlan() {
   const [plan, setPlan] = useState(null);
   const past = useRef([]), future = useRef([]);
@@ -123,6 +137,7 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
   const [group, setGroup] = useState("All");
   const [q, setQ] = useState("");
   const [sensorPick, setSensorPick] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);       // [[x,y], ...] metres: open spots for the current plant/spacing
   const [sel, setSel] = useState([]);                       // [{k: "plant"|"bed"|"sensor", id}]
   const [view, setView] = useState({ k: 60, x: 40, y: 40 }); // px per metre + pan
   const [rect, setRect] = useState(null);                   // drag preview, metres
@@ -372,7 +387,13 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
     drag.current = { mode: "vertex", i: i + 1, snap: plan, moved: true };
     boxRef.current.setPointerCapture(e.pointerId);
   };
-  const pickPlant = id => { setPtype(id); setSpacing(plantById[id].s); setTool("plant"); };
+  const pickPlant = id => { setPtype(id); setSpacing(plantById[id].s); setTool("plant"); setSuggestions([]); };
+  const findSpots = () => { setTool("plant"); setSuggestions(openSpots(g, spacing / 100)); };
+  const placeSuggestion = ([x, y]) => {
+    const s = spacing / 100;
+    setG(x => ({ ...x, plants: [...x.plants, { id: uid(), type: ptype, x, y, s }] }));
+    setSuggestions(sg => sg.filter(([sx, sy]) => sx !== x || sy !== y));
+  };
   const addGarden = () => { const n = newGarden(`Garden ${plan.gardens.length + 1}`); commit(p => ({ ...p, gardens: [...p.gardens, n], current: n.id })); setSel([]); };
   const removeGarden = () => {
     if (plan.gardens.length < 2 || !confirm(`Delete "${g.name}" and everything in it?`)) return;
@@ -482,6 +503,13 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
                   <button className={stagger ? "on" : ""} onClick={() => setStagger(true)}>Staggered</button>
                 </div>
                 {spacing !== plantById[ptype].s && <button className="dz-link" onClick={() => setSpacing(plantById[ptype].s)}>Reset to recommended ({plantById[ptype].s} cm)</button>}
+                <button className="dz-find-btn" onClick={findSpots}><Icon name="eye" size={14} />Find open spots</button>
+                {suggestions.length > 0 && (
+                  <p className="dz-hint">
+                    {suggestions.length} spot{suggestions.length === 1 ? "" : "s"} marked on the plan — click one to plant there.
+                    <button className="dz-link" onClick={() => setSuggestions([])}>Clear</button>
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -584,6 +612,10 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
               {/* fill preview */}
               {rect && <rect className={`dz-rect ${tool}`} x={rect.x0} y={rect.y0} width={rect.x1 - rect.x0} height={rect.y1 - rect.y0} vectorEffect="non-scaling-stroke" />}
               {preview.slice(0, 1500).map(([x, y], i) => <circle key={i} className="dz-ghost" cx={x} cy={y} r={spacing / 200} vectorEffect="non-scaling-stroke" style={{ stroke: plantById[ptype].color }} />)}
+              {tool === "plant" && suggestions.map(([x, y], i) => (
+                <circle key={`sg${i}`} className="dz-suggest" cx={x} cy={y} r={spacing / 200} vectorEffect="non-scaling-stroke"
+                  onPointerDown={e => { e.stopPropagation(); placeSuggestion([x, y]); }} />
+              ))}
 
               {/* sensors */}
               {Object.entries(g.sensors).map(([id, s]) => {
@@ -679,7 +711,12 @@ export default function GardenDesigner({ devices, devOnline, sensors = [], now =
               </button>
             );
           })}
-          {bad.size > 0 && <p className="dz-warn">{bad.size} plants are planted closer than their spacing.</p>}
+          {bad.size > 0 && (
+            <p className="dz-warn">
+              {bad.size} plants are planted closer than their spacing.
+              <button className="dz-link" onClick={findSpots}>Find room to re-plant one</button>
+            </p>
+          )}
         </div>
       </aside>
     </div>
