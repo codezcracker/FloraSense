@@ -39,6 +39,11 @@
 .acct-row button {
   background: rgba(127,127,127,0.15); border: none; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; color: inherit;
 }
+.acct-row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.acct-edit-input {
+  flex: 1; background: rgba(127,127,127,0.1); border: 1px solid rgba(127,127,127,0.3); border-radius: 8px;
+  padding: 6px 10px; font: inherit; color: inherit; outline: none;
+}
 .acct-claim { display: flex; gap: 8px; }
 .acct-claim input {
   flex: 1; background: rgba(127,127,127,0.08); border: 1px solid rgba(127,127,127,0.2); border-radius: 10px;
@@ -114,4 +119,15 @@
 .acct-done-btn {
   width: 100%; background: #5a9e2f; color: #fff; border: none; border-radius: 10px; padding: 11px;
   font: inherit; font-weight: 600; cursor: pointer;
+}
+
+.acct-toast {
+  position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 1100;
+  background: #1c3a26; color: #fff; border: 1px solid rgba(124,194,74,0.4); border-radius: 12px;
+  padding: 12px 18px; font-size: 14px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  max-width: 90vw; text-align: center; animation: acct-toast-in 0.25s ease-out;
+}
+@keyframes acct-toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
 }

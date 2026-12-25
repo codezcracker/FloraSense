@@ -10,18 +10,29 @@ export default function AccountSection({ auth }) {
   const [mine, setMine] = useState([]);
   const [unclaimed, setUnclaimed] = useState([]);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef(null);
 
   const refresh = () => {
     fetch("/api/devices/mine", { credentials: "include" }).then(r => r.json()).then(d => setMine(d.devices ?? []));
     fetch("/api/devices/unclaimed", { credentials: "include" }).then(r => r.json()).then(d => setUnclaimed(d.devices ?? []));
   };
   useEffect(refresh, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  const notify = msg => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 3500);
+  };
 
   const release = async id => {
     await fetch("/api/devices/release", {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deviceId: id }),
     });
+    notify(`${label(id)} removed from your account.`);
     refresh();
   };
 
@@ -37,8 +48,25 @@ export default function AccountSection({ auth }) {
         {mine.length === 0 && <p className="acct-empty">No devices registered yet — only registered devices send data to your account.</p>}
         {mine.map(id => (
           <div key={id} className="acct-row">
-            <span>{label(id)}{label(id) !== id && <small className="acct-rowid"> · {id}</small>}</span>
-            <button onClick={() => release(id)}>Remove</button>
+            {editing === id ? (
+              <input
+                className="acct-edit-input"
+                autoFocus
+                defaultValue={label(id) === id ? "" : label(id)}
+                placeholder={id}
+                onBlur={e => { rename(id, e.target.value); setEditing(null); }}
+                onKeyDown={e => {
+                  if (e.key === "Enter") e.target.blur();
+                  if (e.key === "Escape") setEditing(null);
+                }}
+              />
+            ) : (
+              <span>{label(id)}{label(id) !== id && <small className="acct-rowid"> · {id}</small>}</span>
+            )}
+            <span className="acct-row-actions">
+              <button onClick={() => setEditing(id)}>Edit</button>
+              <button onClick={() => release(id)}>Remove</button>
+            </span>
           </div>
         ))}
       </div>
@@ -48,10 +76,16 @@ export default function AccountSection({ auth }) {
       {adding && (
         <AddDeviceFlow
           unclaimed={unclaimed}
-          onNamed={(id, name) => { if (name) rename(id, name); refresh(); }}
+          onNamed={(id, name) => {
+            if (name) rename(id, name);
+            notify(`✓ ${name || id} connected to your account.`);
+            refresh();
+          }}
           onClose={() => { setAdding(false); refresh(); }}
         />
       )}
+
+      {toast && <div className="acct-toast">{toast}</div>}
     </section>
   );
 }
